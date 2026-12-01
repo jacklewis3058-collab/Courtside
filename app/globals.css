@@ -124,7 +124,7 @@ button, input { font: inherit; } a { color: inherit; text-decoration: none; }
 .watch-source svg { color: #e45d18; }
 .watch-source span, .watch-source strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .watch-source span { align-self: center; color: #91847e; font-size: 7px; font-weight: 850; letter-spacing: .11em; }
-.watch-source strong { grid-column: 1/-1; font-size: 16px; line-height: 1.05; letter-spacing: -.025em; }
+.watch-source strong { grid-column: 1/-1; font-size: 16px; font-weight: 800; line-height: 1.05; letter-spacing: -.025em; }
 .watch-source.is-tbd { color: #756d68; }
 .featured-live-projection { grid-column: 1/-1; display: grid; grid-template-columns: auto auto minmax(110px,1fr) auto; align-items: center; gap: 9px; padding: 9px 11px; border: 1px solid #efc6b8; border-radius: 8px; background: #fff3ed; color: #5c1925; }
 .featured-live-projection > span { color: #b63d27; font-size: 8px; font-weight: 900; letter-spacing: .05em; }
