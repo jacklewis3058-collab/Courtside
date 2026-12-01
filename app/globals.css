@@ -13,7 +13,7 @@
 :root {
   --background: #f8f3ee; --foreground: #2c0b14; --card: #fffdf9; --card-foreground: #2c0b14; --popover: #fffdf9; --popover-foreground: #2c0b14;
   --primary: #72001f; --primary-foreground: #fff8e9; --secondary: #f1e3d7; --secondary-foreground: #4a1420; --muted: #f3eae3; --muted-foreground: #78666b;
-  --accent: #fff0df; --accent-foreground: #72001f; --border: #e5d7cd; --input: #e5d7cd; --ring: #d35c22; --destructive: #b72c2c; --court: #ff7a00;
+  --accent: #fff0df; --accent-foreground: #72001f; --border: #e5d7cd; --input: #e5d7cd; --ring: #d35c22; --destructive: #b72c2c; --court: #ff7a00; --broadcast-divider: #eaded7;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -77,7 +77,7 @@ button, input { font: inherit; } a { color: inherit; text-decoration: none; }
 .score-ring:after { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: white; } .score-ring span { z-index: 1; font-weight: 850; font-size: 22px; letter-spacing: -.05em; }
 .score-wrap small { display: block; color: #7c8781; font-size: 9px; font-weight: 700; margin-top: 7px; text-transform: uppercase; letter-spacing: .05em; }
 .featured-footer { border-top: 1px solid #edf0ee; padding: 13px 18px 16px; display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
-.featured-watch { grid-column: 1/-1; display: grid; grid-template-columns: 18px auto 1fr; align-items: center; gap: 8px; padding: 9px 2px; border-top: 1px solid #eaded7; border-bottom: 1px solid #eaded7; color: #641329; }
+.featured-watch { grid-column: 1/-1; display: grid; grid-template-columns: 18px auto 1fr; align-items: center; gap: 8px; padding: 9px 2px; border-top: 1px solid var(--broadcast-divider); border-bottom: 1px solid var(--broadcast-divider); color: #641329; }
 .featured-watch svg { color: #e45d18; }
 .featured-watch > span { color: #8c817b; font-size: 8px; font-weight: 850; letter-spacing: .1em; }
 .featured-watch > strong { font-size: 14px; text-align: right; letter-spacing: -.01em; }
@@ -120,7 +120,7 @@ button, input { font: inherit; } a { color: inherit; text-decoration: none; }
 .game-context.live-projection { padding: 5px 7px; border: 1px solid #efc6b8; border-radius: 7px; background: #fff3ed; }
 .game-context.live-projection span { color: #b63d27; font-size: 7px; font-weight: 900; letter-spacing: .04em; }
 .game-context.live-projection strong { display: block; margin-top: 3px; color: #5c1925; font-size: 9px; font-variant-numeric: tabular-nums; }
-.watch-source { min-width: 0; display: grid; grid-template-columns: 14px auto; align-content: center; justify-content: center; gap: 3px 5px; min-height: 54px; padding: 5px 12px; border-left: 1px solid #eaded7; border-right: 1px solid #eaded7; color: #641329; text-align: center; }
+.watch-source { min-width: 0; display: grid; grid-template-columns: 14px auto; align-content: center; justify-content: center; gap: 3px 5px; min-height: 54px; padding: 5px 12px; border-left: 1px solid var(--broadcast-divider); border-right: 1px solid var(--broadcast-divider); color: #641329; text-align: center; }
 .watch-source svg { color: #e45d18; }
 .watch-source span, .watch-source strong { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .watch-source span { align-self: center; color: #91847e; font-size: 7px; font-weight: 850; letter-spacing: .11em; }
@@ -240,7 +240,7 @@ button, input { font: inherit; } a { color: inherit; text-decoration: none; }
 .detail-teams > div > strong { color: #641426; font-size: 32px; font-variant-numeric: tabular-nums; animation: score-pop .45s ease-out; }
 .detail-location { display: flex; gap: 8px; align-items: flex-start; padding: 13px 2px 0; color: #6f7b75; font-size: 10px; }
 .detail-location span, .detail-location strong { display: block; } .detail-location strong { color: #394740; margin-bottom: 2px; }
-.detail-watch { margin-top: 12px; display: flex; align-items: center; gap: 8px; padding: 10px 1px; border-top: 1px solid #eaded7; border-bottom: 1px solid #eaded7; color: #641329; }
+.detail-watch { margin-top: 12px; display: flex; align-items: center; gap: 8px; padding: 10px 1px; border-top: 1px solid var(--broadcast-divider); border-bottom: 1px solid var(--broadcast-divider); color: #641329; }
 .detail-watch svg { color: #e45d18; }
 .detail-watch span { color: #91847e; font-size: 8px; font-weight: 850; letter-spacing: .09em; }
 .detail-watch strong { margin-left: auto; font-size: 12px; }
