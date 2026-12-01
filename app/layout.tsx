@@ -5,8 +5,8 @@ export const metadata: Metadata = {
   title: 'Courtside — College Basketball, Ranked',
   description: 'Find the best college basketball game to watch tonight, ranked by competitiveness, atmosphere, rivalry, and stakes.',
   icons: {
-    icon: '/courtside-logo.png',
-    shortcut: '/courtside-logo.png',
+    icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
+    shortcut: '/favicon.svg',
     apple: '/courtside-logo.png',
   },
 };
