@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, CircleUserRound, ExternalLink, Flame, Info, LoaderCircle, MapPin, Radio, RefreshCw, Search, Sparkles, Trophy, Users } from 'lucide-react';
+import { Bell, CalendarDays, Camera, ChevronLeft, ChevronRight, CircleUserRound, ExternalLink, Flame, Info, LoaderCircle, MapPin, Radio, RefreshCw, Search, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -77,6 +77,7 @@ function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) =
     <div className="featured-footer">
       <div className="venue-line"><MapPin size={15} /> {game.venue} · {game.city}</div>
       <div className="tag-row">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div>
+      <div className={`featured-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={17} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
       <div className="why-row"><Sparkles size={16} /><span><strong>Why it ranks #1:</strong> {rankingReason}</span></div>
       {game.state === 'in' && game.espnWinProbability && <div className="featured-live-projection"><span>ESPN LIVE WIN PROBABILITY</span><strong>{game.away.short} {game.espnWinProbability.away}%</strong><i><em style={{ width: `${game.espnWinProbability.away}%` }} /></i><strong>{game.home.short} {game.espnWinProbability.home}%</strong></div>}
       <CrowdMeter value={game.crowd} confidence={game.crowdConfidence} />
@@ -88,11 +89,12 @@ function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) =
 function GameRow({ game, index, onSelect }: { game: Game; index: number; onSelect: (game: Game) => void }) {
   return <article className={`game-row clickable-game ${game.state === 'in' ? 'is-live' : ''} ${game.state === 'post' ? 'is-final' : ''}`} role="button" tabIndex={0} onClick={() => onSelect(game)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(game); }}>
     <div className="rank-number">{index + 2}</div>
-    <div className="game-time"><strong>{game.state === 'in' ? <><i /> LIVE</> : game.state === 'post' ? 'FINAL' : game.time}</strong><span>{game.state === 'in' || game.state === 'post' ? game.status : game.network}</span>{game.state === 'in' && <small>{game.network}</small>}</div>
+    <div className="game-time"><strong>{game.state === 'in' ? <><i /> LIVE</> : game.state === 'post' ? 'FINAL' : game.time}</strong>{game.state !== 'pre' && <span>{game.status}</span>}</div>
     <div className="compact-matchup">
       <div><TeamMark team={game.away} /><span>{game.away.rank && <b>#{game.away.rank} </b>}{game.away.name}</span>{game.state !== 'pre' ? <b key={game.away.score} className="row-game-score">{game.away.score}</b> : <small>{game.away.record}</small>}</div>
       <div><TeamMark team={game.home} /><span>{game.home.rank && <b>#{game.home.rank} </b>}{game.home.name} <em>HOME</em></span>{game.state !== 'pre' ? <b key={game.home.score} className="row-game-score">{game.home.score}</b> : <small>{game.home.record}</small>}</div>
     </div>
+    <div className={`watch-source ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={13} /><span>WATCH ON</span><strong>{game.network}</strong></div>
     <div className={`game-context ${game.state === 'in' && game.espnWinProbability ? 'live-projection' : ''}`}>{game.state === 'in' && game.espnWinProbability ? <><span>ESPN LIVE WIN %</span><strong>{game.away.short} {game.espnWinProbability.away}%</strong><strong>{game.home.short} {game.espnWinProbability.home}%</strong></> : <><span>{game.margin}</span><small>{game.venue}</small></>}</div>
     <div className={`mini-score ${game.state === 'in' ? 'live-score' : ''}`}><strong>{game.state === 'in' ? game.liveRankScore ?? game.liveExcitement : game.watchability}</strong><span>{game.state === 'in' ? 'LIVE RANK' : 'WATCH'}</span></div><div className="mini-score crowd"><strong>{game.crowd}</strong><span>CROWD</span></div>
   </article>;
@@ -154,6 +156,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
         {[game.away, game.home].map((team, index) => <div key={team.name}><span><TeamMark team={team} /><i>{index === 0 ? 'AWAY' : game.neutralSite ? 'NEUTRAL' : 'HOME'}</i><b>{team.rank && `#${team.rank} `}{team.name}<small>{team.record}{team.netRank ? ` · NET #${team.netRank}` : ''}{team.kenPomRank ? ` · KenPom #${team.kenPomRank}` : ''}</small></b></span>{game.state !== 'pre' && team.score && <strong>{team.score}</strong>}</div>)}
       </div>
       <div className="detail-location"><MapPin size={15} /><span><strong>{game.venue}</strong>{game.city} {game.neutralSite && '· Neutral site'}</span></div>
+      <div className={`detail-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={16} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
     </div>
     <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
     <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul></section>
@@ -283,6 +286,7 @@ export default function Home() {
         {activeSection !== 'rankings' && selectedDate === todayKey && liveCount > 0 && <div className="live-update-bar" aria-live="polite"><span><i /> {liveCount} {liveCount === 1 ? 'game' : 'games'} live</span><strong>Scores refresh every 15 seconds</strong><small>{lastScheduleUpdate ? `Updated ${lastScheduleUpdate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : 'Connecting…'}</small><button onClick={() => openSection('live')}>View live scoreboard <ChevronRight size={13} /></button></div>}
         {activeSection === 'games' && <div className="filter-row" role="group" aria-label="Game views">{['Best games', 'All games', 'Top 25', 'On TV'].map((filter) => <Button key={filter} onClick={() => setActiveFilter(filter)} variant={activeFilter === filter ? 'default' : 'outline'} size="sm">{filter}</Button>)}</div>}
         {activeSection === 'rankings' ? <NetRankings query={query} /> : loading ? <div className="schedule-state"><LoaderCircle className="spin" size={24} /><h3>Loading ESPN schedule</h3><p>Checking every Division I game for this date.</p></div> : scheduleError ? <div className="schedule-state error"><h3>Schedule temporarily unavailable</h3><p>{scheduleError}</p><Button variant="outline" size="sm" onClick={() => setSelectedDate(todayKey)}>Return to today</Button></div> : activeSection === 'live' ? <LiveBoard games={searchedGames} lastUpdated={lastScheduleUpdate} onSelect={setSelectedGame} /> : filtered.length ? <><FeaturedGame game={filtered[0]} onSelect={setSelectedGame} /><div className="list-heading"><div><h3>{activeSection === 'crowds' ? 'More great atmospheres' : activeSection === 'rivalries' ? 'More rivalry and stakes games' : activeFilter === 'All games' ? 'Full schedule' : 'More games worth your time'}</h3><span>Synced from ESPN · scores refresh every 15 seconds while games are live</span></div><a href="https://www.espn.com/mens-college-basketball/schedule" target="_blank" rel="noreferrer">View ESPN schedule</a></div><div className="game-list">{filtered.slice(1).map((game, index) => <GameRow game={game} index={index} key={game.id} onSelect={setSelectedGame} />)}</div></> : <div className="empty-state"><CalendarDays size={28} /><h3>{activeSection === 'rivalries' ? 'No verified rivalries on this date' : 'No Division I games listed'}</h3><p>{query ? 'Try clearing your search.' : 'ESPN has no matching games listed for this date.'}</p></div>}
+        <a className="instagram-ad mobile-instagram-ad" href="https://www.instagram.com/cleneay_cbb/" target="_blank" rel="noreferrer" aria-label="Visit cleneay_cbb on Instagram"><div className="instagram-ad-icon"><Camera size={23} /></div><span>FOLLOW ON INSTAGRAM</span><strong>@cleneay_cbb</strong><p>More college basketball in your feed.</p><b>Visit profile <ExternalLink size={12} /></b></a>
       </section>
       <aside className="right-rail">
         <section className="side-card live-card">
@@ -291,6 +295,7 @@ export default function Home() {
           <div className="all-eligible"><Sparkles size={13} /><span><strong>Every live game is eligible.</strong> Pregame quality never blocks a crazy finish.</span></div>
         </section>
         <section className="side-card"><div className="side-title"><span><Users size={16} /> BEST CROWDS</span><button onClick={() => openSection('crowds')}>See all</button></div>{[...scheduleGames].sort((a, b) => b.crowd - a.crowd).slice(0,3).map((g, i) => <button className="crowd-row" key={g.id} onClick={() => setSelectedGame(g)}><span>{i + 1}</span><div><strong>{g.home.name}</strong><small>vs {g.away.name}</small></div><b>{g.crowd}</b></button>)}</section>
+        <a className="instagram-ad" href="https://www.instagram.com/cleneay_cbb/" target="_blank" rel="noreferrer" aria-label="Visit cleneay_cbb on Instagram"><div className="instagram-ad-icon"><Camera size={23} /></div><span>FOLLOW ON INSTAGRAM</span><strong>@cleneay_cbb</strong><p>More college basketball in your feed.</p><b>Visit profile <ExternalLink size={12} /></b></a>
         <p className="sample-note">Schedule, scores, venues, and listed broadcasts use ESPN as a reference. Watchability and crowd ratings are provisional model outputs.</p>
       </aside>
     </div>
