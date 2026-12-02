@@ -217,6 +217,11 @@ button, input { font: inherit; } a { color: inherit; text-decoration: none; }
 .grydl-ad > p { max-width: 205px; margin: 7px 0 15px; color: #aaa69d; font-size: 9px; line-height: 1.5; }
 .grydl-ad > b { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 7px 9px; border-radius: 8px; background: #f26a3d; color: #121211; font-size: 8px; }
 .grydl-ad:hover { transform: translateY(-1px); border-color: #5c4438; box-shadow: 0 13px 30px rgba(18,18,17,.22); }
+.left-rail .grydl-ad { margin: 18px 8px 0; padding: 14px; }
+.left-rail .grydl-ad-top { gap: 7px; margin-bottom: 11px; }
+.left-rail .grydl-ad-icon { width: 30px; height: 30px; }
+.left-rail .grydl-wordmark { font-size: 21px; }
+.left-rail .grydl-ad > p { font-size: 8px; }
 .mobile-grydl-ad { display: none; margin-top: 18px; }
 .side-title { height: 43px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid #e9edea; font-size: 9px; letter-spacing: .09em; font-weight: 850; color: #42504a; }
 .side-title span { display: flex; gap: 7px; align-items: center; } .side-title a, .side-title button { border: 0; background: transparent; color: #8a0d2e; letter-spacing: 0; font-weight: 700; font-size: 9px; cursor: pointer; }
