@@ -11,7 +11,7 @@ type Game = {
   id: number; time: string; network: string;
   away: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; color: string; logo?: string; score?: string };
   home: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; color: string; logo?: string; score?: string };
-  venue: string; city: string; watchability: number; crowd: number; margin: string; tags: string[]; conference: string;
+  venue: string; city: string; watchability: number; pregameWatchability?: number; crowd: number; margin: string; tags: string[]; conference: string;
   date?: string; state?: 'pre' | 'in' | 'post'; status?: string; liveExcitement?: number; liveRankScore?: number; liveFactors?: string[]; neutralSite?: boolean; rankingReasons?: string[];
   espnWinProbability?: { away: number; home: number; asOf?: string };
   breakdown?: { competitiveness: number; crowd: number; matchupQuality: number; rivalry: number; nationalSignificance: number };
@@ -54,7 +54,7 @@ function CrowdMeter({ value, confidence, occupancy }: { value: number; confidenc
 
 function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) => void }) {
   const rankingReason = game.state === 'in' && game.liveRankScore
-    ? `live rank ${game.liveRankScore}: ${(game.liveFactors ?? ['live action']).join(', ')}; pregame watchability was ${game.watchability}.`
+    ? `live watchability ${game.watchability}: ${(game.liveFactors ?? ['live action']).join(', ')}; pregame watchability was ${game.pregameWatchability ?? game.watchability}.`
     : game.rankingReasons?.length
     ? `${game.rankingReasons.join(' · ')}.`
     : game.state === 'in'
@@ -72,7 +72,7 @@ function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) =
         <div className="at-mark">at</div>
         <div className="featured-team"><TeamMark team={game.home} /><div><span className="eyebrow home-label">HOME · {game.home.record}</span><h2>{game.home.rank && <b>#{game.home.rank}</b>} {game.home.name}</h2></div>{game.state !== 'pre' && <strong key={game.home.score} className="featured-game-score">{game.home.score}</strong>}</div>
       </div>
-      <div className="featured-scores"><ScoreRing value={game.state === 'in' ? game.liveRankScore ?? game.liveExcitement ?? game.watchability : game.watchability} label={game.state === 'in' ? 'Live rank' : 'Watchability'} /></div>
+      <div className="featured-scores"><ScoreRing value={game.watchability} label={game.state === 'in' ? 'Live watchability' : 'Watchability'} /></div>
     </div>
     <div className="featured-footer">
       <div className="venue-line"><MapPin size={15} /> {game.venue} · {game.city}</div>
@@ -96,7 +96,7 @@ function GameRow({ game, index, onSelect }: { game: Game; index: number; onSelec
     </div>
     <div className={`watch-source ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={13} /><span>WATCH ON</span><strong>{game.network}</strong></div>
     <div className={`game-context ${game.state === 'in' && game.espnWinProbability ? 'live-projection' : ''}`}>{game.state === 'in' && game.espnWinProbability ? <><span>ESPN LIVE WIN %</span><strong>{game.away.short} {game.espnWinProbability.away}%</strong><strong>{game.home.short} {game.espnWinProbability.home}%</strong></> : <><span>{game.margin}</span><small>{game.venue}</small></>}</div>
-    <div className={`mini-score ${game.state === 'in' ? 'live-score' : ''}`}><strong>{game.state === 'in' ? game.liveRankScore ?? game.liveExcitement : game.watchability}</strong><span>{game.state === 'in' ? 'LIVE RANK' : 'WATCH'}</span></div><div className="mini-score crowd"><strong>{game.crowd}</strong><span>CROWD</span></div>
+    <div className={`mini-score ${game.state === 'in' ? 'live-score' : ''}`}><strong>{game.watchability}</strong><span>{game.state === 'in' ? 'LIVE WATCH' : 'WATCH'}</span></div><div className="mini-score crowd"><strong>{game.crowd}</strong><span>CROWD</span></div>
   </article>;
 }
 
@@ -167,7 +167,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     </div>
     <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} occupancy={game.projectedOccupancy} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
     <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul></section>
-    <section className="detail-section"><div className="detail-section-title"><h3>Watchability breakdown</h3><span>{game.watchability}/100</span></div><div className="breakdown-grid">
+    <section className="detail-section"><div className="detail-section-title"><h3>{game.state === 'in' ? 'Pregame watchability breakdown' : 'Watchability breakdown'}</h3><span>{game.state === 'in' ? `${game.pregameWatchability ?? game.watchability} pregame · ${game.watchability} live` : `${game.watchability}/100`}</span></div><div className="breakdown-grid">
       {breakdownRows.map(([label, value, max]) => <div key={label}><span>{label}</span><b>{value}/{max}</b><i><em style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></i></div>)}
     </div></section>
     <section className="detail-section market-section"><div className="detail-section-title"><div><h3>Win probabilities</h3><p>{game.state === 'in' ? 'ESPN live win probability, refreshed with the score feed.' : 'ESPN\'s matchup projection alongside a verified Kalshi game market.'}</p></div></div><div className="market-grid"><ProbabilityCard result={displayedEspnProbability} teams={[game.away, game.home]} /><ProbabilityCard result={markets?.kalshi} teams={[game.away, game.home]} /></div><p className="market-disclaimer">{markets?.disclaimer ?? 'ESPN projections and market prices can change. Kalshi data is informational, not betting or financial advice.'}</p></section>
@@ -183,11 +183,11 @@ function LiveBoard({ games, lastUpdated, onSelect }: { games: Game[]; lastUpdate
     <button className="live-feature" onClick={() => onSelect(leader)}>
       <div className="live-rank">#1 <small>LIVE</small></div>
       <div className="live-teams"><div><strong>{leader.away.name}</strong><b key={leader.away.score}>{leader.away.score}</b></div><div><strong>{leader.home.name}</strong><b key={leader.home.score}>{leader.home.score}</b></div><span><i /> {leader.status}</span></div>
-      <div className="live-excitement"><strong>{leader.liveRankScore}</strong><span>LIVE<br />RANK</span></div>
+      <div className="live-excitement"><strong>{leader.watchability}</strong><span>LIVE<br />WATCH</span></div>
       <div className="live-reasons"><span><Flame size={13} /> {(leader.liveFactors ?? ['Live action'])[0]}</span><span>{(leader.liveFactors ?? []).slice(1).join(' · ') || 'All games eligible'}</span><span>{leader.network}</span></div>
-      <div className="pregame-history"><span>Pregame watchability</span><strong>{leader.watchability}</strong><small>This stays visible, but does not limit its live rank.</small></div>
+      <div className="pregame-history"><span>Pregame watchability</span><strong>{leader.pregameWatchability ?? leader.watchability}</strong><small>The live score now changes as ESPN updates the game.</small></div>
     </button>
-    {liveGames.slice(1, 5).map((game, index) => <button className="live-compact" key={game.id} onClick={() => onSelect(game)}><div className="live-rank">#{index + 2}<small>LIVE</small></div><div><strong>{game.away.name}<b key={game.away.score}>{game.away.score}</b></strong><strong>{game.home.name}<b key={game.home.score}>{game.home.score}</b></strong><span><i /> {game.status}</span></div><div className="live-excitement"><strong>{game.liveRankScore}</strong><span>LIVE RANK</span></div></button>)}
+    {liveGames.slice(1, 5).map((game, index) => <button className="live-compact" key={game.id} onClick={() => onSelect(game)}><div className="live-rank">#{index + 2}<small>LIVE</small></div><div><strong>{game.away.name}<b key={game.away.score}>{game.away.score}</b></strong><strong>{game.home.name}<b key={game.home.score}>{game.home.score}</b></strong><span><i /> {game.status}</span></div><div className="live-excitement"><strong>{game.watchability}</strong><span>LIVE WATCH</span></div></button>)}
     <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> a close game rises as the clock gets later. Overtime and late one-possession finishes surge, while strong team-quality matchups receive an additional boost. Every live game remains eligible.</p></div>
   </section>;
 }

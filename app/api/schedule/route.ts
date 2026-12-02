@@ -421,7 +421,7 @@ export async function GET(request: NextRequest) {
       const rawWatchability = competitiveness + crowdContribution + matchupQuality + rivalryScore + nationalSignificance + qualityGuardrail.adjustment;
       const contextCeiling = rivalryLevel === 5 ? Math.max(qualityGuardrail.ceiling, 78) : qualityGuardrail.ceiling;
       const scoreCeiling = lowerDivisionOpponent ? 48 : contextCeiling;
-      const watchability = Math.round(clamp(rawWatchability + 4, 0, scoreCeiling));
+      const pregameWatchability = Math.round(clamp(rawWatchability + 4, 0, scoreCeiling));
       const qualityRatio = clamp(matchupQuality / 50, 0, 1);
       const liveCloseness = clamp(40 - margin * 4, 0, 40);
       const liveProgress = period >= 3
@@ -439,8 +439,20 @@ export async function GET(request: NextRequest) {
       const liveExcitement = state === 'in'
         ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12, 30, 99))
         : undefined;
+      const gameProgress = period >= 3
+        ? 1
+        : period === 2
+          ? 0.5 + clamp((1200 - clockSeconds) / 1200, 0, 1) * 0.5
+          : clamp((1200 - clockSeconds) / 1200, 0, 1) * 0.5;
+      // Keep the pregame model stable at tipoff, then let the real game take over.
+      // By halftime the live situation is roughly half the score; late in the
+      // second half and overtime it becomes the dominant signal.
+      const liveWeight = state === 'in' ? clamp(0.05 + gameProgress * 0.89, 0.05, 0.94) : 0;
+      const watchability = state === 'in' && liveExcitement !== undefined
+        ? Math.round(clamp(pregameWatchability * (1 - liveWeight) + liveExcitement * liveWeight, 0, 99))
+        : pregameWatchability;
       const liveRankScore = state === 'in' && liveExcitement !== undefined
-        ? Math.round(clamp(liveExcitement * 0.65 + watchability * 0.35, 0, 99))
+        ? watchability
         : undefined;
       let espnWinProbability;
       if (state === 'in') {
@@ -459,6 +471,7 @@ export async function GET(request: NextRequest) {
         margin <= 3 ? 'one-possession game' : margin <= 8 ? 'close game' : null,
         period >= 3 ? 'overtime' : period === 2 && clockSeconds <= 300 ? 'late second half' : period === 2 ? 'second half' : 'first half',
         qualityRatio >= 0.78 ? 'high-quality matchup' : qualityRatio >= 0.65 ? 'solid team quality' : null,
+        `${Math.round(liveWeight * 100)}% live-game weighting`,
       ].filter(Boolean) : [];
 
       const tags = [
@@ -495,6 +508,7 @@ export async function GET(request: NextRequest) {
         venue: competition.venue?.fullName || 'Venue TBD',
         city: [competition.venue?.address?.city, competition.venue?.address?.state].filter(Boolean).join(', ') || 'Location TBD',
         watchability,
+        pregameWatchability,
         crowd: crowdScore,
         margin: state === 'pre' ? oddsText || 'Pregame matchup' : event.status?.type?.shortDetail || event.status?.type?.detail || '',
         tags,
