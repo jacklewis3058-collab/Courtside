@@ -316,3 +316,125 @@ button, input { font: inherit; } a { color: inherit; text-decoration: none; }
   .watch-source svg { display: none; }
   .watch-source strong { font-size: 8px; }
 }
+
+/* Phone layout: prioritize matchup, live state, watchability, and broadcast. */
+@media (max-width: 700px) {
+  body { overflow-x: hidden; }
+  .site-header { height: 58px; }
+  .header-inner { justify-content: center; padding: 0 12px; }
+  .brand { min-width: 0; }
+  .brand-logo { width: 44px; height: 44px; border-radius: 11px; }
+  .main-nav, .header-actions { display: none; }
+  .content { padding: 0 10px 48px; }
+
+  .mobile-section-tabs { position: sticky; top: 58px; z-index: 15; display: flex; gap: 7px; overflow-x: auto; margin: 0 -10px; padding: 9px 10px; background: rgba(248,243,238,.96); border-bottom: 1px solid rgba(229,215,205,.8); backdrop-filter: blur(12px); scrollbar-width: none; }
+  .mobile-section-tabs::-webkit-scrollbar, .filter-row::-webkit-scrollbar, .date-bar::-webkit-scrollbar { display: none; }
+  .mobile-section-tabs button { flex: 0 0 auto; min-height: 38px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; background: white; color: #6e5c61; font-size: 11px; font-weight: 750; cursor: pointer; }
+  .mobile-section-tabs button.active { border-color: #72001f; background: #72001f; color: #fff8e9; box-shadow: 0 4px 12px rgba(114,0,31,.18); }
+
+  .date-bar { width: 100%; height: 58px; justify-content: flex-start; overflow-x: auto; margin-top: 10px; padding: 5px; scroll-snap-type: x proximity; }
+  .date-bar > button[data-slot] { flex: 0 0 36px; min-width: 36px; }
+  .date-bar > button:not([data-slot]) { flex: 0 0 68px; min-width: 68px; scroll-snap-align: center; }
+  .calendar-button { display: none; }
+
+  .page-heading { margin: 20px 2px 13px; gap: 14px; }
+  .page-heading h1 { margin-bottom: 6px; font-size: 29px; }
+  .page-heading > div > span { display: block; font-size: 10px; line-height: 1.4; }
+  .search-wrap { width: 100%; }
+  .search-wrap input { height: 42px; font-size: 13px; }
+  .search-wrap svg { top: 12px; }
+  .filter-row { gap: 8px; overflow-x: auto; margin: 0 -10px 14px; padding: 0 10px 3px; scrollbar-width: none; }
+  .filter-row button { flex: 0 0 auto; min-height: 38px; padding-inline: 14px; }
+  .live-update-bar { grid-template-columns: 1fr auto; margin-bottom: 12px; padding: 10px 11px; }
+  .live-update-bar strong { grid-column: 1/-1; }
+  .live-update-bar small { display: none; }
+  .live-update-bar button { min-height: 32px; }
+
+  .featured-card { border-radius: 13px; }
+  .featured-topline { min-height: 40px; height: auto; gap: 10px; padding: 9px 12px; font-size: 8px; }
+  .featured-topline > span { max-width: 54%; text-align: right; line-height: 1.35; }
+  .featured-body { min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) 62px; align-items: center; gap: 10px; padding: 16px 13px; }
+  .featured-team { gap: 9px; }
+  .featured-team + .featured-team { margin-top: 13px; }
+  .featured-team .team-mark, .featured-team > .team-mark { width: 42px; height: 42px; flex-basis: 42px; }
+  .featured-team h2 { font-size: 19px; line-height: 1.08; }
+  .featured-game-score { min-width: 31px; font-size: 28px; }
+  .eyebrow { font-size: 8px; }
+  .at-mark { margin-left: 18px; }
+  .featured-scores { align-self: center; padding: 0; }
+  .score-ring { width: 58px; height: 58px; }
+  .score-ring:after { inset: 5px; }
+  .score-ring span { font-size: 19px; }
+  .score-wrap small { font-size: 7px; line-height: 1.25; }
+  .featured-footer { grid-template-columns: 1fr; gap: 9px; padding: 12px; }
+  .venue-line { align-items: flex-start; font-size: 10px; line-height: 1.35; }
+  .tag-row { justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .tag-row span { flex: 0 0 auto; }
+  .featured-watch { grid-column: auto; grid-template-columns: 18px 1fr; min-height: 54px; padding: 8px 2px; }
+  .featured-watch > strong { grid-column: 1/-1; text-align: left; font-size: 14px; }
+  .why-row { grid-column: auto; padding: 9px 10px; font-size: 10px; }
+  .featured-live-projection { grid-template-columns: 1fr 1fr; gap: 7px; }
+  .featured-live-projection > span, .featured-live-projection > i { grid-column: 1/-1; }
+  .crowd-meter-wrap { grid-column: auto; grid-template-columns: 105px minmax(0,1fr); gap: 9px; }
+  .crowd-meter { height: 32px; max-width: none; }
+  .view-details { grid-column: auto; min-height: 34px; }
+
+  .list-heading { align-items: flex-start; gap: 10px; margin: 23px 2px 10px; }
+  .list-heading h3 { font-size: 17px; }
+  .list-heading span { display: block; max-width: 240px; line-height: 1.35; }
+  .list-heading > a { flex: 0 0 auto; padding-top: 2px; }
+  .game-list { display: grid; gap: 9px; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+  .game-row, .game-row.is-live { min-height: 0; grid-template-columns: 24px minmax(0,1fr) 62px; grid-template-areas: 'rank time score' 'match match match' 'broadcast broadcast broadcast'; gap: 9px 8px; padding: 11px 12px 10px; border: 1px solid var(--border); border-radius: 12px; background: white; box-shadow: 0 4px 14px rgba(74,0,18,.035); }
+  .game-row.is-live { border-color: #eaa18e; box-shadow: inset 4px 0 #e54e32, 0 4px 14px rgba(185,45,20,.07); }
+  .game-row:last-child { border-bottom: 1px solid var(--border); }
+  .rank-number { grid-area: rank; align-self: center; font-size: 10px; }
+  .game-time { grid-area: time; align-self: center; }
+  .game-time strong { font-size: 12px; }
+  .game-time span { display: inline; margin-left: 5px; font-size: 9px; }
+  .compact-matchup { grid-area: match; padding: 8px 0 4px; border-top: 1px solid #eee5df; }
+  .compact-matchup > div { grid-template-columns: 31px minmax(0,1fr) auto; gap: 9px; min-height: 34px; }
+  .compact-matchup > div + div { margin-top: 5px; }
+  .compact-matchup .team-mark { width: 30px; height: 30px; }
+  .compact-matchup span { font-size: 12px; }
+  .compact-matchup small { display: block; font-size: 9px; }
+  .row-game-score, .game-row.is-live .row-game-score { font-size: 23px; }
+  .watch-source { grid-area: broadcast; min-height: 38px; display: flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 8px 0 0; border: 0; border-top: 1px solid #eee5df; text-align: left; }
+  .watch-source svg { display: block; }
+  .watch-source span { font-size: 7px; }
+  .watch-source strong { grid-column: auto; font-size: 13px; white-space: normal; }
+  .game-context, .mini-score.crowd { display: none; }
+  .mini-score:not(.crowd) { grid-area: score; align-self: center; justify-self: end; }
+  .mini-score strong { font-size: 20px; }
+  .mini-score span { font-size: 7px; }
+
+  .live-board-header { padding: 16px; border-radius: 12px; }
+  .live-board-header h2 { font-size: 19px; }
+  .live-board-header > span { display: none; }
+  .live-feature { grid-template-columns: 34px minmax(0,1fr) 64px; gap: 8px; padding: 14px 10px; }
+  .live-rank { font-size: 17px; }
+  .live-teams > div { font-size: 13px; }
+  .live-teams > div b { font-size: 27px; }
+  .live-excitement strong { font-size: 25px; }
+  .live-reasons, .pregame-history { grid-column: 1/-1; }
+  .pregame-history { grid-template-columns: 1fr auto; }
+  .pregame-history small { grid-column: 1/-1; }
+  .live-compact { grid-template-columns: 33px minmax(0,1fr) 58px; gap: 8px; padding: 13px 10px; }
+
+  .mobile-grydl-ad, .mobile-instagram-ad { margin-top: 14px; }
+  .grydl-ad, .instagram-ad { padding: 16px; }
+
+  .game-detail-dialog { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100% !important; max-width: none !important; max-height: 94dvh; transform: none !important; border-radius: 18px 18px 0 0; }
+  .detail-hero, .game-detail-dialog [data-slot="dialog-header"] { padding-left: 14px; padding-right: 14px; }
+  .detail-score-grid, .detail-section { margin-left: 9px; margin-right: 9px; }
+  .detail-score-grid { grid-template-columns: 68px minmax(0,1fr); gap: 9px; padding: 12px; }
+  .detail-score-grid .crowd-meter-wrap { grid-template-columns: 91px minmax(0,1fr); }
+  .market-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 480px) {
+  .date-bar > button:nth-child(2), .date-bar > button:nth-child(6) { display: none; }
+  .date-bar { justify-content: space-between; overflow: visible; }
+  .date-bar > button:not([data-slot]) { flex-basis: 66px; min-width: 66px; }
+  .page-heading h1 { font-size: 27px; }
+  .list-heading > a { display: none; }
+}
