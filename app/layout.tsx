@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Courtside — College Basketball, Ranked',
-  description: 'Find the best college basketball game to watch tonight, ranked by competitiveness, atmosphere, rivalry, and stakes.',
+  description: 'Find the best college basketball game to watch tonight, ranked by team quality, competitiveness, atmosphere, and rivalry.',
   icons: {
     icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }],
     shortcut: '/favicon.svg',

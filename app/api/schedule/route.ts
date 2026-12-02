@@ -20,25 +20,29 @@ type EspnCompetitor = {
   };
 };
 
-const rivalryBonuses: Record<string, number> = {
-  'duke|north carolina': 15,
-  'kentucky|louisville': 11,
-  'cincinnati|xavier': 11,
-  'indiana|purdue': 11,
-  'alabama|auburn': 11,
-  'arizona|arizona state': 7,
-  'kansas|kansas state': 7,
-  'michigan|michigan state': 7,
-  'minnesota|wisconsin': 7,
-  "gonzaga|saint mary's": 7,
-  'richmond|vcu': 7,
-  'byu|utah': 7,
-  'ucla|usc': 7,
-  'texas|texas a&m': 7,
-  'dayton|vcu': 4,
-  'indiana|kentucky': 7,
-  'georgia|georgia tech': 7,
+const rivalryLevels: Record<string, number> = {
+  'duke|north carolina': 5,
+  'kentucky|louisville': 4,
+  'cincinnati|xavier': 4,
+  'indiana|purdue': 4,
+  'alabama|auburn': 4,
+  'arizona|arizona state': 3,
+  'kansas|kansas state': 3,
+  'michigan|michigan state': 3,
+  'minnesota|wisconsin': 3,
+  "gonzaga|saint mary's": 3,
+  'richmond|vcu': 3,
+  'byu|utah': 3,
+  'ucla|usc': 3,
+  'texas|texas a&m': 3,
+  'dayton|vcu': 2,
+  'indiana|kentucky': 3,
+  'georgia|georgia tech': 3,
 };
+
+// Rivalry is a bonus, not a core substitute for basketball quality. Only an
+// iconic 5/5 rivalry gets a large enough lift to materially change the order.
+const rivalryPoints: Record<number, number> = { 5: 8, 4: 5, 3: 3, 2: 1, 1: 0 };
 
 // Early-season records are noisy, so established team strength keeps proven
 // high-level programs and excellent mid-majors from being treated as generic.
@@ -208,16 +212,9 @@ export async function GET(request: NextRequest) {
       const oddsText = competition.odds?.[0]?.details ?? '';
       const spreadMatch = oddsText.match(/(-?\d+(?:\.\d+)?)$/);
       const spread = spreadMatch ? Math.abs(Number(spreadMatch[1])) : undefined;
-      const rivalry = rivalryBonuses[pairKey(home.team.shortDisplayName, away.team.shortDisplayName)] ?? 0;
+      const rivalryLevel = rivalryLevels[pairKey(home.team.shortDisplayName, away.team.shortDisplayName)] ?? 0;
+      const rivalryBonus = rivalryPoints[rivalryLevel] ?? 0;
       const eventNote = competition.notes?.[0]?.headline ?? '';
-      const eventStakes = /ncaa tournament|conference tournament|conference championship|national championship|title game/i.test(eventNote)
-        ? 6
-        : /championship/i.test(eventNote)
-          ? 3
-          : /semifinal|quarterfinal/i.test(eventNote)
-            ? 2
-            : 0;
-      const highStakesEvent = eventStakes > 0;
       const homeProgramQuality = programQuality[home.team.shortDisplayName.toLowerCase()] ?? 0.52;
       const awayProgramQuality = programQuality[away.team.shortDisplayName.toLowerCase()] ?? 0.52;
       const homeRating = teamRating(home.team.shortDisplayName);
@@ -252,17 +249,16 @@ export async function GET(request: NextRequest) {
       const qualityGuardrail = matchupQualityGuardrail(homeRating, awayRating);
       const crowdScore = Math.round(clamp(
         competition.neutralSite
-          ? 48 + averageProgramQuality * 18 + rankedDemand + Math.min(rivalry, 8) + (highStakesEvent ? 6 : 0) + timingBonus
-          : (knownHomeAtmosphere ?? 54) + venueAdjustment + formAdjustment + opponentDemand + rankedDemand + Math.min(rivalry, 8) + (highStakesEvent ? 4 : 0) + timingBonus - (lowerDivisionOpponent ? 12 : 0),
+          ? 48 + averageProgramQuality * 18 + rankedDemand + Math.min(rivalryBonus, 3) + timingBonus
+          : (knownHomeAtmosphere ?? 54) + venueAdjustment + formAdjustment + opponentDemand + rankedDemand + Math.min(rivalryBonus, 3) + timingBonus - (lowerDivisionOpponent ? 12 : 0),
         25,
         92,
       ));
       const crowdConfidence = lowerDivisionOpponent ? 'Low' : knownHomeAtmosphere !== undefined || competition.neutralSite ? 'Medium' : 'Low';
-      const stakes = clamp(rivalry + eventStakes, 0, 15);
       const nationalSignificance = bothRanked ? 5 : oneRanked ? 3 : 0;
       const crowdContribution = crowdScore * 0.08;
-      const rawWatchability = competitiveness + crowdContribution + matchupQuality + stakes + nationalSignificance + qualityGuardrail.adjustment;
-      const contextCeiling = rivalry >= 11 ? Math.max(qualityGuardrail.ceiling, 82) : rivalry >= 7 || eventStakes >= 6 ? Math.max(qualityGuardrail.ceiling, 76) : qualityGuardrail.ceiling;
+      const rawWatchability = competitiveness + crowdContribution + matchupQuality + rivalryBonus + nationalSignificance + qualityGuardrail.adjustment;
+      const contextCeiling = rivalryLevel === 5 ? Math.max(qualityGuardrail.ceiling, 78) : qualityGuardrail.ceiling;
       const scoreCeiling = lowerDivisionOpponent ? 48 : contextCeiling;
       const watchability = Math.round(clamp(rawWatchability + 4, 0, scoreCeiling));
       const qualityRatio = clamp(matchupQuality / 50, 0, 1);
@@ -309,7 +305,7 @@ export async function GET(request: NextRequest) {
         spread !== undefined && spread <= 4 ? 'Projected close' : null,
         !oneRanked && !qualityGuardrail.limited ? 'Quality unranked matchup' : null,
         qualityGuardrail.limited ? 'Quality ceiling applied' : null,
-        rivalry >= 11 ? 'Major rivalry' : rivalry ? 'Rivalry' : null,
+        rivalryLevel === 5 ? 'Iconic rivalry' : rivalryLevel === 4 ? 'Major rivalry' : rivalryLevel ? 'Rivalry' : null,
         lowerDivisionOpponent ? 'Lower-division opponent' : null,
         eventNote || null,
         competition.neutralSite ? 'Neutral site' : null,
@@ -323,8 +319,7 @@ export async function GET(request: NextRequest) {
         lowerDivisionOpponent ? 'lower-division opponent limits the pregame ceiling' : null,
         qualityGuardrail.limited ? `team quality limits this game's pregame ceiling to ${scoreCeiling}` : null,
         provenQualityMatchup ? 'two proven quality programs' : null,
-        rivalry ? `${rivalry}-point rivalry boost` : null,
-        highStakesEvent ? eventNote : null,
+        rivalryBonus ? `${rivalryBonus}-point rivalry bonus (${rivalryLevel}/5)` : null,
       ].filter(Boolean);
 
       return {
@@ -354,12 +349,12 @@ export async function GET(request: NextRequest) {
           venueAdjustment ? 'venue-specific adjustment' : null,
           opponentDemand >= 3 ? 'strong opponent demand' : null,
           rankedDemand ? 'ranked-team demand' : null,
-          rivalry ? 'rivalry demand' : null,
+          rivalryLevel ? 'rivalry demand' : null,
           lowerDivisionOpponent ? 'lower-division demand penalty' : null,
           timingBonus >= 2 ? 'weekend or evening boost' : null,
         ].filter(Boolean),
         rankingReasons,
-        breakdown: { competitiveness: Math.round(competitiveness), crowd: Math.round(crowdContribution), matchupQuality: Math.round(matchupQuality), stakes: Math.round(stakes), nationalSignificance },
+        breakdown: { competitiveness: Math.round(competitiveness), crowd: Math.round(crowdContribution), matchupQuality: Math.round(matchupQuality), rivalry: rivalryBonus, nationalSignificance },
       };
     }))).filter(Boolean);
 
