@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loadEspnProbability } from '@/lib/espn-probability';
+import { netReleaseIsCurrent } from '@/lib/net-freshness';
 import { matchupQualityGuardrail, matchupQualityIndex, matchupRatingCloseness, normalizeTeamName, ratingLabel, type TeamRating } from '@/lib/team-quality';
 
 const NCAA_DATA = 'https://ncaa-api.henrygd.me/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings';
@@ -124,12 +125,13 @@ const winPct = (summary: string) => {
 };
 const pairKey = (a: string, b: string) => [a.toLowerCase(), b.toLowerCase()].sort().join('|');
 
-async function loadNetRatings() {
+async function loadNetRatings(date: string) {
   const ratings = new Map<string, TeamRating>();
   try {
     const response = await fetch(NCAA_DATA, { next: { revalidate: 900 }, headers: { Accept: 'application/json' } });
     if (!response.ok) return ratings;
     const payload: any = await response.json();
+    if (!netReleaseIsCurrent(payload.updated, date)) return ratings;
     for (const row of Array.isArray(payload.data) ? payload.data : []) {
       const rank = Number(row.Rank);
       if (row.School && Number.isFinite(rank)) ratings.set(normalizeTeamName(row.School), { netRank: rank });
@@ -175,7 +177,8 @@ export async function GET(request: NextRequest) {
     const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`ESPN returned ${response.status}`);
     const payload: any = await response.json();
-    const [netRatings, kenPomRatings] = await Promise.all([loadNetRatings(), loadKenPomRatings(date)]);
+    const [netRatings, kenPomRatings] = await Promise.all([loadNetRatings(date), loadKenPomRatings(date)]);
+    const usingEarlySeasonModel = netRatings.size === 0 && kenPomRatings.size === 0;
 
     const teamRating = (name: string): TeamRating => {
       const key = normalizeTeamName(name);
@@ -233,6 +236,14 @@ export async function GET(request: NextRequest) {
       const formAdjustment = clamp((homeWinPct - 0.5) * 10, -5, 5);
       const opponentDemand = Math.max(0, (awayProgramQuality - 0.52) * 12);
 
+      const earlySeasonStrength = (apRank: number | undefined, programStrength: number, recordStrength: number) => {
+        const baseline = clamp(programStrength * 0.65 + recordStrength * 0.35, 0.18, 0.94);
+        if (apRank === undefined) return baseline;
+        const apStrength = clamp(1.02 - (apRank - 1) * 0.012, 0.73, 1);
+        return apStrength * 0.75 + baseline * 0.25;
+      };
+      const homeSeasonStrength = earlySeasonStrength(homeRank, homeProgramQuality, homeWinPct);
+      const awaySeasonStrength = earlySeasonStrength(awayRank, awayProgramQuality, awayWinPct);
       const ratingCloseness = matchupRatingCloseness(homeRating, awayRating, homeRank, awayRank);
       const spreadCloseness = spread !== undefined ? clamp(1 - spread / 20, 0.12, 1) : undefined;
       const recordCloseness = !homeRecordKnown || !awayRecordKnown
@@ -241,17 +252,30 @@ export async function GET(request: NextRequest) {
       const projectedCloseness = lowerDivisionOpponent
         ? 0.16
         : spreadCloseness !== undefined && ratingCloseness !== undefined
-          ? Math.max(spreadCloseness, ratingCloseness)
+          ? spreadCloseness * 0.72 + ratingCloseness * 0.28
           : spreadCloseness ?? ratingCloseness ?? recordCloseness;
       const competitiveness = 22 * projectedCloseness;
       const qualityIndex = matchupQualityIndex(
         homeRating,
         awayRating,
-        clamp(homeProgramQuality * 0.7 + homeWinPct * 0.3, 0.15, 0.9),
-        clamp(awayProgramQuality * 0.7 + awayWinPct * 0.3, 0.15, 0.9),
+        usingEarlySeasonModel ? homeSeasonStrength : clamp(homeProgramQuality * 0.7 + homeWinPct * 0.3, 0.15, 0.9),
+        usingEarlySeasonModel ? awaySeasonStrength : clamp(awayProgramQuality * 0.7 + awayWinPct * 0.3, 0.15, 0.9),
       );
       const matchupQuality = 50 * clamp(qualityIndex * 0.9 + averageRecordQuality * 0.1, 0, 1);
-      const qualityGuardrail = matchupQualityGuardrail(homeRating, awayRating);
+      const weakerEarlyStrength = Math.min(homeSeasonStrength, awaySeasonStrength);
+      const strongerEarlyStrength = Math.max(homeSeasonStrength, awaySeasonStrength);
+      const earlySeasonGuardrail = bothRanked
+        ? { adjustment: 7, ceiling: 98, label: 'two current AP Top 25 teams', limited: false }
+        : oneRanked && weakerEarlyStrength >= 0.68
+          ? { adjustment: 3, ceiling: 92, label: 'current Top 25 team against a strong opponent', limited: false }
+          : weakerEarlyStrength >= 0.72
+            ? { adjustment: 3, ceiling: 90, label: 'two strong early-season teams', limited: false }
+            : weakerEarlyStrength >= 0.62
+              ? { adjustment: 0, ceiling: 82, label: 'two credible early-season teams', limited: false }
+              : strongerEarlyStrength >= 0.75
+                ? { adjustment: -4, ceiling: 72, label: 'one strong team but a weaker opponent', limited: true }
+                : { adjustment: -8, ceiling: 60, label: 'limited early-season team quality', limited: true };
+      const qualityGuardrail = usingEarlySeasonModel ? earlySeasonGuardrail : matchupQualityGuardrail(homeRating, awayRating);
       const crowdScore = Math.round(clamp(
         competition.neutralSite
           ? 48 + averageProgramQuality * 18 + rankedDemand + Math.min(rivalryScore, 3) + timingBonus
@@ -316,8 +340,9 @@ export async function GET(request: NextRequest) {
         competition.neutralSite ? 'Neutral site' : null,
       ].filter(Boolean);
       const rankingReasons = [
-        `${away.team.shortDisplayName}: ${ratingLabel(awayRating)}`,
-        `${home.team.shortDisplayName}: ${ratingLabel(homeRating)}`,
+        `${away.team.shortDisplayName}: ${awayRank ? `AP #${awayRank}` : usingEarlySeasonModel ? `unranked in AP · ${awayRecord}` : ratingLabel(awayRating)}`,
+        `${home.team.shortDisplayName}: ${homeRank ? `AP #${homeRank}` : usingEarlySeasonModel ? `unranked in AP · ${homeRecord}` : ratingLabel(homeRating)}`,
+        usingEarlySeasonModel ? 'early-season model: AP poll, records, betting line, and program strength' : null,
         qualityGuardrail.label,
         ratingCloseness !== undefined && ratingCloseness >= 0.8 ? 'closely matched team ratings' : null,
         spread !== undefined && spread <= 6 ? `${spread}-point betting line` : `${Math.round(competitiveness)} of 22 competitiveness points`,
@@ -400,7 +425,7 @@ export async function GET(request: NextRequest) {
       games: finalOrder,
       source: 'ESPN schedule reference',
       sourceUrl: 'https://www.espn.com/mens-college-basketball/schedule',
-      ratingSources: { net: netRatings.size > 0, kenPom: kenPomRatings.size > 0 },
+      ratingSources: { net: netRatings.size > 0, kenPom: kenPomRatings.size > 0, earlySeasonModel: usingEarlySeasonModel },
     });
   } catch (error) {
     return NextResponse.json({ error: 'The ESPN schedule could not be loaded right now.' }, { status: 502 });

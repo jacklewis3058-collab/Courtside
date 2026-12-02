@@ -22,7 +22,7 @@ type Game = {
 type ProbabilityResult = { provider: string; available: boolean; outcomes?: Array<{ teamId?: string; team: string; probability: number }>; marketTitle?: string; marketUrl?: string; asOf?: string; reason?: string };
 type MarketsResponse = { kalshi: ProbabilityResult; disclaimer: string };
 type NetRanking = { rank: number; school: string; record: string; conference: string; previous: string; quad1: string; quad2: string; quad3: string; quad4: string };
-type RankingsResponse = { title: string; updated: string; checkedAt: string; sourceUrl: string; rankings: NetRanking[] };
+type RankingsResponse = { title: string; available?: boolean; updated: string; sourceUpdated?: string; checkedAt: string; sourceUrl: string; rankings: NetRanking[] };
 
 const games: Game[] = [
   { id: 1, time: '7:00 PM', network: 'ESPN', away: { name: 'Duke', short: 'DUKE', record: '18–3', rank: 4, color: '#2455d6' }, home: { name: 'North Carolina', short: 'UNC', record: '16–5', rank: 12, color: '#77a9e8' }, venue: 'Dean E. Smith Center', city: 'Chapel Hill, NC', watchability: 96, crowd: 98, margin: 'UNC by 1.5', tags: ['Iconic rivalry', 'Marquee', 'Electric crowd'], conference: 'ACC' },
@@ -188,7 +188,7 @@ function LiveBoard({ games, lastUpdated, onSelect }: { games: Game[]; lastUpdate
       <div className="pregame-history"><span>Pregame watchability</span><strong>{leader.watchability}</strong><small>This stays visible, but does not limit its live rank.</small></div>
     </button>
     {liveGames.slice(1, 5).map((game, index) => <button className="live-compact" key={game.id} onClick={() => onSelect(game)}><div className="live-rank">#{index + 2}<small>LIVE</small></div><div><strong>{game.away.name}<b key={game.away.score}>{game.away.score}</b></strong><strong>{game.home.name}<b key={game.home.score}>{game.home.score}</b></strong><span><i /> {game.status}</span></div><div className="live-excitement"><strong>{game.liveRankScore}</strong><span>LIVE RANK</span></div></button>)}
-    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> a close game rises as the clock gets later. Overtime and late one-possession finishes surge, while strong NET/KenPom matchups receive an additional quality boost. Every live game remains eligible.</p></div>
+    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> a close game rises as the clock gets later. Overtime and late one-possession finishes surge, while strong team-quality matchups receive an additional boost. Every live game remains eligible.</p></div>
   </section>;
 }
 
@@ -207,6 +207,7 @@ function NetRankings({ query }: { query: string }) {
   const rows = data?.rankings.filter((team) => `${team.school} ${team.conference}`.toLowerCase().includes(query.toLowerCase())) ?? [];
   if (!data && refreshing) return <div className="schedule-state"><LoaderCircle className="spin" size={24} /><h3>Loading NCAA NET rankings</h3><p>Checking the latest official release.</p></div>;
   if (error && !data) return <div className="schedule-state error"><h3>Rankings temporarily unavailable</h3><p>{error}</p><Button variant="outline" size="sm" onClick={load}>Try again</Button></div>;
+  if (data?.available === false) return <><div className="rankings-source"><div><span>NCAA MEN&apos;S BASKETBALL NET</span><strong>{data.updated}</strong><small>Courtside will automatically enable NET after the first current-season release</small></div><div><button onClick={load} disabled={refreshing}><RefreshCw className={refreshing ? 'spin' : ''} size={13} /> Check again</button><a href={data.sourceUrl} target="_blank" rel="noreferrer">View NCAA source <ExternalLink size={12} /></a></div></div><div className="schedule-state"><Trophy size={28} /><h3>NET rankings are not available for this season yet</h3><p>The NCAA feed still shows {data.sourceUpdated ?? 'last season’s final table'}. Games are temporarily ranked using the current AP poll, records, betting lines, and established program strength.</p></div></>;
   return <><div className="rankings-source"><div><span>NCAA MEN&apos;S BASKETBALL NET</span><strong>{data?.updated ?? 'Latest release'}</strong><small>Automatically rechecked every 15 minutes</small></div><div><button onClick={load} disabled={refreshing}><RefreshCw className={refreshing ? 'spin' : ''} size={13} /> Refresh</button><a href={data?.sourceUrl} target="_blank" rel="noreferrer">View NCAA source <ExternalLink size={12} /></a></div></div><section className="net-rankings"><div className="net-head"><b>NET</b><span>School</span><span>Record</span><span>Conference</span><span>Previous</span><span>Quad 1</span></div>{rows.map((team) => <div key={`${team.rank}-${team.school}`}><b>{team.rank}</b><strong>{team.school}</strong><span>{team.record}</span><span>{team.conference}</span><span>{team.previous}</span><span>{team.quad1}</span></div>)}</section>{error && <p className="rankings-stale-note">Could not refresh just now. Showing the last successfully loaded NCAA rankings.</p>}</>;
 }
 
