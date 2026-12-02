@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Bell, CalendarDays, Camera, ChevronLeft, ChevronRight, CircleUserRound, ExternalLink, Flame, Info, LoaderCircle, MapPin, Radio, RefreshCw, Search, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { Bell, CalendarDays, Camera, ChefHat, ChevronLeft, ChevronRight, CircleUserRound, ExternalLink, Flame, Info, LoaderCircle, MapPin, Radio, RefreshCw, Search, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -50,6 +50,16 @@ function CrowdMeter({ value, confidence, occupancy }: { value: number; confidenc
       {colors.map((color, index) => <i key={color} className={index < filledBars ? 'filled' : ''} style={{ '--bar-color': color, '--bar-height': `${48 + index * 5}%` } as React.CSSProperties} />)}
     </div>
   </div>;
+}
+
+function GrydlAd({ mobile = false }: { mobile?: boolean }) {
+  return <a className={`grydl-ad ${mobile ? 'mobile-grydl-ad' : ''}`} href="https://grydl.vercel.app/" target="_blank" rel="noreferrer" aria-label="Try GRYDL, the social diary for home cooks">
+    <div className="grydl-ad-top"><div className="grydl-ad-icon"><ChefHat size={21} /></div><span>COURTSIDE RECOMMENDS</span></div>
+    <div className="grydl-wordmark">GRYDL<i>.</i></div>
+    <strong>Cook it. Log it. Share it.</strong>
+    <p>The social diary for home cooks. Keep your streak and see what your friends are making.</p>
+    <b>Start cooking <ExternalLink size={12} /></b>
+  </a>;
 }
 
 function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) => void }) {
@@ -294,6 +304,7 @@ export default function Home() {
         {activeSection !== 'rankings' && selectedDate === todayKey && liveCount > 0 && <div className="live-update-bar" aria-live="polite"><span><i /> {liveCount} {liveCount === 1 ? 'game' : 'games'} live</span><strong>Scores refresh every 15 seconds</strong><small>{lastScheduleUpdate ? `Updated ${lastScheduleUpdate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : 'Connecting…'}</small><button onClick={() => openSection('live')}>View live scoreboard <ChevronRight size={13} /></button></div>}
         {activeSection === 'games' && <div className="filter-row" role="group" aria-label="Game views">{['Best games', 'All games', 'Top 25', 'On TV'].map((filter) => <Button key={filter} onClick={() => setActiveFilter(filter)} variant={activeFilter === filter ? 'default' : 'outline'} size="sm">{filter}</Button>)}</div>}
         {activeSection === 'rankings' ? <NetRankings query={query} /> : loading ? <div className="schedule-state"><LoaderCircle className="spin" size={24} /><h3>Loading ESPN schedule</h3><p>Checking every Division I game for this date.</p></div> : scheduleError ? <div className="schedule-state error"><h3>Schedule temporarily unavailable</h3><p>{scheduleError}</p><Button variant="outline" size="sm" onClick={() => setSelectedDate(todayKey)}>Return to today</Button></div> : activeSection === 'live' ? <LiveBoard games={searchedGames} lastUpdated={lastScheduleUpdate} onSelect={setSelectedGame} /> : filtered.length ? <><FeaturedGame game={filtered[0]} onSelect={setSelectedGame} /><div className="list-heading"><div><h3>{activeSection === 'crowds' ? 'More great atmospheres' : activeSection === 'rivalries' ? 'More rivalry games' : activeFilter === 'All games' ? 'Full schedule' : 'More games worth your time'}</h3><span>Synced from ESPN · scores refresh every 15 seconds while games are live</span></div><a href="https://www.espn.com/mens-college-basketball/schedule" target="_blank" rel="noreferrer">View ESPN schedule</a></div><div className="game-list">{filtered.slice(1).map((game, index) => <GameRow game={game} index={index} key={game.id} onSelect={setSelectedGame} />)}</div></> : <div className="empty-state"><CalendarDays size={28} /><h3>{activeSection === 'rivalries' ? 'No verified rivalries on this date' : 'No Division I games listed'}</h3><p>{query ? 'Try clearing your search.' : 'ESPN has no matching games listed for this date.'}</p></div>}
+        <GrydlAd mobile />
         <a className="instagram-ad mobile-instagram-ad" href="https://www.instagram.com/cleneay_cbb/" target="_blank" rel="noreferrer" aria-label="Visit cleneay_cbb on Instagram"><div className="instagram-ad-icon"><Camera size={23} /></div><span>FOLLOW ON INSTAGRAM</span><strong>@cleneay_cbb</strong><p>More college basketball in your feed.</p><b>Visit profile <ExternalLink size={12} /></b></a>
       </section>
       <aside className="right-rail">
@@ -303,6 +314,7 @@ export default function Home() {
           <div className="all-eligible"><Sparkles size={13} /><span><strong>Every live game is eligible.</strong> Pregame quality never blocks a crazy finish.</span></div>
         </section>
         <section className="side-card"><div className="side-title"><span><Users size={16} /> BEST CROWDS</span><button onClick={() => openSection('crowds')}>See all</button></div>{[...scheduleGames].sort((a, b) => b.crowd - a.crowd).slice(0,3).map((g, i) => <button className="crowd-row" key={g.id} onClick={() => setSelectedGame(g)}><span>{i + 1}</span><div><strong>{g.home.name}</strong><small>vs {g.away.name}</small></div><b>{g.crowd}</b></button>)}</section>
+        <GrydlAd />
         <a className="instagram-ad" href="https://www.instagram.com/cleneay_cbb/" target="_blank" rel="noreferrer" aria-label="Visit cleneay_cbb on Instagram"><div className="instagram-ad-icon"><Camera size={23} /></div><span>FOLLOW ON INSTAGRAM</span><strong>@cleneay_cbb</strong><p>More college basketball in your feed.</p><b>Visit profile <ExternalLink size={12} /></b></a>
         <p className="sample-note">Schedule, scores, venues, and listed broadcasts use ESPN as a reference. Watchability and crowd ratings are provisional model outputs.</p>
       </aside>
