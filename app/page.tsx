@@ -136,6 +136,13 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
   }, [game, open, date]);
   if (!game) return null;
   const breakdown = game.breakdown ?? { competitiveness: 0, crowd: Math.round(game.crowd * .08), matchupQuality: 0, rivalry: 0, nationalSignificance: 0 };
+  const breakdownRows: Array<[string, number, number]> = [
+    ['Matchup quality', breakdown.matchupQuality, 50],
+    ['Competitiveness', breakdown.competitiveness, 22],
+    ['Crowd atmosphere', breakdown.crowd, 8],
+    ['National significance', breakdown.nationalSignificance, 5],
+  ];
+  if (breakdown.rivalry > 0) breakdownRows.splice(2, 0, ['Rivalry', breakdown.rivalry, 8]);
   const displayedEspnProbability: ProbabilityResult | undefined = game.state === 'in' && game.espnWinProbability
     ? {
         provider: 'ESPN',
@@ -161,7 +168,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
     <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul></section>
     <section className="detail-section"><div className="detail-section-title"><h3>Watchability breakdown</h3><span>{game.watchability}/100</span></div><div className="breakdown-grid">
-      {[['Matchup quality', breakdown.matchupQuality, 50], ['Competitiveness', breakdown.competitiveness, 22], ['Rivalry bonus', breakdown.rivalry, 8], ['Crowd atmosphere', breakdown.crowd, 8], ['National significance', breakdown.nationalSignificance, 5]].map(([label, value, max]) => <div key={String(label)}><span>{label}</span><b>{value}/{max}</b><i><em style={{ width: `${Math.min(100, (Number(value) / Number(max)) * 100)}%` }} /></i></div>)}
+      {breakdownRows.map(([label, value, max]) => <div key={label}><span>{label}</span><b>{value}/{max}</b><i><em style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></i></div>)}
     </div></section>
     <section className="detail-section market-section"><div className="detail-section-title"><div><h3>Win probabilities</h3><p>{game.state === 'in' ? 'ESPN live win probability, refreshed with the score feed.' : 'ESPN\'s matchup projection alongside a verified Kalshi game market.'}</p></div></div><div className="market-grid"><ProbabilityCard result={displayedEspnProbability} teams={[game.away, game.home]} /><ProbabilityCard result={markets?.kalshi} teams={[game.away, game.home]} /></div><p className="market-disclaimer">{markets?.disclaimer ?? 'ESPN projections and market prices can change. Kalshi data is informational, not betting or financial advice.'}</p></section>
   </DialogContent></Dialog>;

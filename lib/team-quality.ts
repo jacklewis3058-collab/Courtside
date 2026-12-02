@@ -10,6 +10,27 @@ export type MatchupQualityGuardrail = {
   limited: boolean;
 };
 
+export function matchupRatingCloseness(
+  home: TeamRating,
+  away: TeamRating,
+  homeApRank?: number,
+  awayApRank?: number,
+) {
+  const signals: number[] = [];
+  const addRatingSignal = (homeRank?: number, awayRank?: number) => {
+    if (homeRank === undefined || awayRank === undefined || homeRank > 150 || awayRank > 150) return;
+    signals.push(Math.max(0.25, 1 - Math.abs(homeRank - awayRank) / 60));
+  };
+
+  addRatingSignal(home.netRank, away.netRank);
+  addRatingSignal(home.kenPomRank, away.kenPomRank);
+  if (homeApRank !== undefined && awayApRank !== undefined) {
+    signals.push(Math.max(0.4, 1 - Math.abs(homeApRank - awayApRank) / 25));
+  }
+
+  return signals.length ? Math.max(...signals) : undefined;
+}
+
 const aliases: Record<string, string> = {
   appst: 'appalachianst',
   carkansas: 'centralarkansas',
