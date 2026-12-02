@@ -118,12 +118,113 @@ const venueAtmosphereAdjustment: Record<string, number> = {
   'xfinity mobile arena': -12,
 };
 
+// Basketball capacities are venue-specific and intentionally separate from
+// atmosphere. Small arenas can score exceptionally well when they are full.
+const venueCapacity: Record<string, number> = {
+  'cameron indoor stadium': 9314,
+  'allen fieldhouse': 15300,
+  'dean e. smith center': 21750,
+  'hilton coliseum': 14267,
+  'mackey arena': 14876,
+  'simon skjodt assembly hall': 17222,
+  'rupp arena at central bank center': 20545,
+  'mccarthey athletic center': 6000,
+  'ud arena': 13409,
+  'finneran pavilion': 6501,
+  'chi health center omaha': 18320,
+  'fiserv forum': 17341,
+  'fertitta center': 7035,
+  'neville arena': 9121,
+  'kohl center': 17287,
+  'watsco center': 7972,
+  'breslin center': 14759,
+  'purcell pavilion': 9149,
+  'john paul jones arena': 14593,
+  'gallagher-iba arena': 13611,
+  'qubein center': 4500,
+  'pinnacle bank arena': 15333,
+  'jon m. huntsman center': 15000,
+  'ocean bank convocation center': 5000,
+  'gervin gameabove center': 8824,
+  'galen center': 10258,
+};
+
 const clamp = (value: number, minimum: number, maximum: number) => Math.max(minimum, Math.min(maximum, value));
 const winPct = (summary: string) => {
   const [wins, losses] = summary.split('-').map(Number);
   return Number.isFinite(wins) && Number.isFinite(losses) && wins + losses > 0 ? wins / (wins + losses) : 0.5;
 };
 const pairKey = (a: string, b: string) => [a.toLowerCase(), b.toLowerCase()].sort().join('|');
+
+type AttendanceProfile = { average: number; peak: number; samples: number };
+type AttendanceCacheEntry = { expiresAt: number; profiles?: Map<string, AttendanceProfile>; pending?: Promise<Map<string, AttendanceProfile>> };
+const attendanceCache = new Map<string, AttendanceCacheEntry>();
+
+async function loadRecentAttendance(date: string) {
+  const cached = attendanceCache.get(date);
+  if (cached?.profiles && cached.expiresAt > Date.now()) return cached.profiles;
+  if (cached?.pending) return cached.pending;
+
+  const pending = (async () => {
+  const teamVenueSamples = new Map<string, number[]>();
+  const selectedDate = new Date(`${date}T12:00:00Z`);
+  const dates = Array.from({ length: 7 }, (_, index) => {
+    const prior = new Date(selectedDate);
+    prior.setUTCDate(prior.getUTCDate() - index - 1);
+    return prior.toISOString().slice(0, 10).replaceAll('-', '');
+  });
+
+  await Promise.all(dates.map(async (espnDate) => {
+    try {
+      const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=${espnDate}&limit=500&groups=50`, {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) return;
+      const payload: any = await response.json();
+      for (const event of payload.events ?? []) {
+        const competition = event.competitions?.[0];
+        const attendance = Number(competition?.attendance);
+        if (!competition || competition.neutralSite || event.status?.type?.state !== 'post' || !Number.isFinite(attendance) || attendance <= 0) continue;
+        const home = (competition.competitors ?? []).find((team: EspnCompetitor) => team.homeAway === 'home');
+        const venue = String(competition.venue?.fullName ?? '').toLowerCase();
+        if (!home?.team?.shortDisplayName || !venue) continue;
+        const key = `${normalizeTeamName(home.team.shortDisplayName)}|${venue}`;
+        teamVenueSamples.set(key, [...(teamVenueSamples.get(key) ?? []), attendance]);
+      }
+    } catch {}
+  }));
+
+  const profiles = new Map<string, AttendanceProfile>();
+  for (const [key, samples] of teamVenueSamples) {
+    profiles.set(key, {
+      average: samples.reduce((sum, value) => sum + value, 0) / samples.length,
+      peak: Math.max(...samples),
+      samples: samples.length,
+    });
+  }
+  return profiles;
+  })();
+
+  attendanceCache.set(date, { expiresAt: Date.now() + 21600000, pending });
+  try {
+    const profiles = await pending;
+    attendanceCache.set(date, { expiresAt: Date.now() + 21600000, profiles });
+    if (attendanceCache.size > 5) attendanceCache.delete(attendanceCache.keys().next().value!);
+    return profiles;
+  } catch (error) {
+    attendanceCache.delete(date);
+    throw error;
+  }
+}
+
+function occupancyAtmosphere(occupancy: number) {
+  if (occupancy < 0.5) return 25 + (occupancy - 0.3) * 100;
+  if (occupancy < 0.7) return 45 + (occupancy - 0.5) * 100;
+  if (occupancy < 0.85) return 65 + (occupancy - 0.7) * 100;
+  if (occupancy < 0.95) return 80 + (occupancy - 0.85) * 120;
+  return 92 + (occupancy - 0.95) * 80;
+}
 
 async function loadNetRatings(date: string) {
   const ratings = new Map<string, TeamRating>();
@@ -177,7 +278,7 @@ export async function GET(request: NextRequest) {
     const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`ESPN returned ${response.status}`);
     const payload: any = await response.json();
-    const [netRatings, kenPomRatings] = await Promise.all([loadNetRatings(date), loadKenPomRatings(date)]);
+    const [netRatings, kenPomRatings, attendanceProfiles] = await Promise.all([loadNetRatings(date), loadKenPomRatings(date), loadRecentAttendance(date)]);
     const usingEarlySeasonModel = netRatings.size === 0 && kenPomRatings.size === 0;
 
     const teamRating = (name: string): TeamRating => {
@@ -276,14 +377,45 @@ export async function GET(request: NextRequest) {
                 ? { adjustment: -4, ceiling: 72, label: 'one strong team but a weaker opponent', limited: true }
                 : { adjustment: -8, ceiling: 60, label: 'limited early-season team quality', limited: true };
       const qualityGuardrail = usingEarlySeasonModel ? earlySeasonGuardrail : matchupQualityGuardrail(homeRating, awayRating);
+      const attendanceProfile = attendanceProfiles.get(`${normalizeTeamName(home.team.shortDisplayName)}|${venueKey}`);
+      const knownCapacity = venueCapacity[venueKey];
+      const effectiveCapacity = knownCapacity ?? (attendanceProfile && attendanceProfile.samples >= 3 ? Math.ceil(attendanceProfile.peak / 0.94) : undefined);
+      const historicalOccupancy = attendanceProfile && effectiveCapacity ? attendanceProfile.average / effectiveCapacity : undefined;
+      const priorOccupancy = clamp(0.53 + homeProgramQuality * 0.3 + ((knownHomeAtmosphere ?? 60) - 60) / 250, 0.48, 0.92);
+      const attendanceWeight = historicalOccupancy && attendanceProfile ? Math.min(0.75, attendanceProfile.samples * 0.2) : 0;
+      const baselineOccupancy = historicalOccupancy
+        ? priorOccupancy * (1 - attendanceWeight) + clamp(historicalOccupancy, 0.2, 1) * attendanceWeight
+        : priorOccupancy;
+      const projectedOccupancy = competition.neutralSite ? undefined : Math.round(clamp(
+        baselineOccupancy
+          + (bothRanked ? 0.08 : oneRanked ? 0.04 : 0)
+          + Math.min(opponentDemand / 100, 0.06)
+          + (rivalryLevel ? Math.min(rivalryLevel * 0.012, 0.06) : 0)
+          + timingBonus * 0.01
+          + formAdjustment / 250
+          - (lowerDivisionOpponent ? 0.12 : 0),
+        0.3,
+        1,
+      ) * 100);
+      const occupancyScore = projectedOccupancy !== undefined ? occupancyAtmosphere(projectedOccupancy / 100) : 0;
+      const demandScore = clamp(48 + rankedDemand * 4 + opponentDemand * 3 + rivalryLevel * 5 + timingBonus * 3, 35, 96);
+      const intensityScore = knownHomeAtmosphere ?? 60;
       const crowdScore = Math.round(clamp(
         competition.neutralSite
           ? 48 + averageProgramQuality * 18 + rankedDemand + Math.min(rivalryScore, 3) + timingBonus
-          : (knownHomeAtmosphere ?? 54) + venueAdjustment + formAdjustment + opponentDemand + rankedDemand + Math.min(rivalryScore, 3) + timingBonus - (lowerDivisionOpponent ? 12 : 0),
+          : occupancyScore * 0.55 + intensityScore * 0.25 + demandScore * 0.15 + (50 + timingBonus * 10) * 0.05 + venueAdjustment,
         25,
-        92,
+        96,
       ));
-      const crowdConfidence = lowerDivisionOpponent ? 'Low' : knownHomeAtmosphere !== undefined || competition.neutralSite ? 'Medium' : 'Low';
+      const crowdConfidence = lowerDivisionOpponent
+        ? 'Low'
+        : competition.neutralSite
+          ? 'Medium'
+          : attendanceProfile && knownCapacity && attendanceProfile.samples >= 3
+            ? 'High'
+            : effectiveCapacity || knownHomeAtmosphere !== undefined
+              ? 'Medium'
+              : 'Low';
       const nationalSignificance = bothRanked ? 5 : oneRanked ? 3 : 0;
       const crowdContribution = crowdScore * 0.08;
       const rawWatchability = competitiveness + crowdContribution + matchupQuality + rivalryScore + nationalSignificance + qualityGuardrail.adjustment;
@@ -375,8 +507,12 @@ export async function GET(request: NextRequest) {
         espnWinProbability,
         neutralSite: Boolean(competition.neutralSite),
         crowdConfidence,
+        projectedOccupancy,
         crowdFactors: [
-          competition.neutralSite ? 'neutral-site demand model' : knownHomeAtmosphere !== undefined ? 'historical home-atmosphere baseline' : 'general home-atmosphere baseline',
+          competition.neutralSite ? 'neutral-site demand model' : projectedOccupancy !== undefined ? `${projectedOccupancy}% projected full` : null,
+          attendanceProfile ? `${attendanceProfile.samples} recent ESPN home attendance${attendanceProfile.samples === 1 ? '' : 's'}` : null,
+          knownCapacity ? 'curated venue-capacity baseline' : effectiveCapacity ? 'effective capacity estimated from recent venue peak' : attendanceProfile ? 'more attendance samples needed to estimate capacity' : null,
+          !historicalOccupancy && knownHomeAtmosphere !== undefined ? 'historical home-intensity baseline' : !historicalOccupancy ? 'general home-intensity baseline' : null,
           venueAdjustment ? 'venue-specific adjustment' : null,
           opponentDemand >= 3 ? 'strong opponent demand' : null,
           rankedDemand ? 'ranked-team demand' : null,

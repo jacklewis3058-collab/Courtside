@@ -15,7 +15,7 @@ type Game = {
   date?: string; state?: 'pre' | 'in' | 'post'; status?: string; liveExcitement?: number; liveRankScore?: number; liveFactors?: string[]; neutralSite?: boolean; rankingReasons?: string[];
   espnWinProbability?: { away: number; home: number; asOf?: string };
   breakdown?: { competitiveness: number; crowd: number; matchupQuality: number; rivalry: number; nationalSignificance: number };
-  crowdConfidence?: 'High' | 'Medium' | 'Low'; crowdFactors?: string[];
+  crowdConfidence?: 'High' | 'Medium' | 'Low'; crowdFactors?: string[]; projectedOccupancy?: number;
   rankingOrder?: number;
 };
 
@@ -40,12 +40,12 @@ function ScoreRing({ value, label }: { value: number; label: string }) {
   return <div className="score-wrap"><div className="score-ring" style={{ '--score': `${value * 3.6}deg`, '--ring': color } as React.CSSProperties}><span>{value}</span></div><small>{label}</small></div>;
 }
 
-function CrowdMeter({ value, confidence }: { value: number; confidence?: string }) {
+function CrowdMeter({ value, confidence, occupancy }: { value: number; confidence?: string; occupancy?: number }) {
   const colors = ['#77d84b', '#9de34a', '#c7e63e', '#efe53a', '#ffc83b', '#ff9f37', '#ff7138', '#fa4b47', '#ed2f51', '#d91f53'];
   const filledBars = Math.ceil(value / 10);
   const label = value >= 90 ? 'Electric' : value >= 75 ? 'Loud' : value >= 60 ? 'Lively' : value >= 40 ? 'Moderate' : 'Quiet';
   return <div className="crowd-meter-wrap">
-    <div className="crowd-meter-copy"><span>PROJECTED CROWD{confidence ? ` · ${confidence.toUpperCase()} CONF.` : ''}</span><strong>{value}<small>/100</small></strong><em>{label}</em></div>
+    <div className="crowd-meter-copy"><span>PROJECTED CROWD{confidence ? ` · ${confidence.toUpperCase()} CONF.` : ''}</span><strong>{value}<small>/100</small></strong><em>{label}</em>{occupancy !== undefined && <small className="occupancy-copy">{occupancy}% projected full</small>}</div>
     <div className="crowd-meter" role="meter" aria-label={`Projected crowd atmosphere ${value} out of 100`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value}>
       {colors.map((color, index) => <i key={color} className={index < filledBars ? 'filled' : ''} style={{ '--bar-color': color, '--bar-height': `${48 + index * 5}%` } as React.CSSProperties} />)}
     </div>
@@ -80,7 +80,7 @@ function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) =
       <div className={`featured-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={17} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
       <div className="why-row"><Sparkles size={16} /><span><strong>Why it ranks #1:</strong> {rankingReason}</span></div>
       {game.state === 'in' && game.espnWinProbability && <div className="featured-live-projection"><span>ESPN LIVE WIN PROBABILITY</span><strong>{game.away.short} {game.espnWinProbability.away}%</strong><i><em style={{ width: `${game.espnWinProbability.away}%` }} /></i><strong>{game.home.short} {game.espnWinProbability.home}%</strong></div>}
-      <CrowdMeter value={game.crowd} confidence={game.crowdConfidence} />
+      <CrowdMeter value={game.crowd} confidence={game.crowdConfidence} occupancy={game.projectedOccupancy} />
       <div className="view-details">View full game details <ChevronRight size={14} /></div>
     </div>
   </article>;
@@ -165,7 +165,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
       <div className="detail-location"><MapPin size={15} /><span><strong>{game.venue}</strong>{game.city} {game.neutralSite && '· Neutral site'}</span></div>
       <div className={`detail-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={16} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
     </div>
-    <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
+    <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} occupancy={game.projectedOccupancy} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
     <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul></section>
     <section className="detail-section"><div className="detail-section-title"><h3>Watchability breakdown</h3><span>{game.watchability}/100</span></div><div className="breakdown-grid">
       {breakdownRows.map(([label, value, max]) => <div key={label}><span>{label}</span><b>{value}/{max}</b><i><em style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></i></div>)}
