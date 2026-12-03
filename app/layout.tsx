@@ -19,8 +19,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>
+      <head>
         <AdSenseScript />
+      </head>
+      <body>
         {children}
       </body>
     </html>
