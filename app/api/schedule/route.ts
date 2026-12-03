@@ -442,7 +442,7 @@ export async function GET(request: NextRequest) {
             + (clockSeconds <= 30 && margin <= 3 ? 8 : 0)
           : 0;
       const liveExcitement = state === 'in'
-        ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12, 30, 99))
+        ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12 + rivalryScore, 30, 99))
         : undefined;
 
       // A finished game should retain what actually made it worth watching.
@@ -463,7 +463,7 @@ export async function GET(request: NextRequest) {
       const finalCloseness = clamp(32 - margin * 2, 0, 32);
       const finalDrama = period >= 3 ? 18 : margin <= 3 ? 14 : margin <= 6 ? 9 : margin <= 10 ? 4 : 0;
       const finalExcitement = state === 'post'
-        ? Math.round(clamp(20 + finalCloseness + finalDrama + qualityRatio * 30 + upsetBonus, 25, 99))
+        ? Math.round(clamp(20 + finalCloseness + finalDrama + qualityRatio * 30 + upsetBonus + rivalryScore, 25, 99))
         : undefined;
       const gameProgress = period >= 3
         ? 1
