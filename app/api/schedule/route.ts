@@ -421,8 +421,13 @@ export async function GET(request: NextRequest) {
       const rawWatchability = competitiveness + crowdContribution + matchupQuality + rivalryScore + nationalSignificance + qualityGuardrail.adjustment;
       const contextCeiling = rivalryLevel === 5 ? Math.max(qualityGuardrail.ceiling, 78) : qualityGuardrail.ceiling;
       const scoreCeiling = lowerDivisionOpponent ? 48 : contextCeiling;
-      const pregameWatchability = Math.round(clamp(rawWatchability + 4, 0, scoreCeiling));
       const qualityRatio = clamp(matchupQuality / 50, 0, 1);
+      // Give genuinely strong, competitive matchups a friendlier presentation
+      // curve while preserving the quality ceilings for weak games.
+      const pregamePresentationBoost = 6
+        + (qualityRatio >= 0.75 ? 4 : qualityRatio >= 0.6 ? 2 : 0)
+        + (projectedCloseness >= 0.75 ? 2 : 0);
+      const pregameWatchability = Math.round(clamp(rawWatchability + pregamePresentationBoost, 0, scoreCeiling));
       const liveCloseness = clamp(40 - margin * 4, 0, 40);
       const liveProgress = period >= 3
         ? 25
@@ -439,6 +444,27 @@ export async function GET(request: NextRequest) {
       const liveExcitement = state === 'in'
         ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12, 30, 99))
         : undefined;
+
+      // A finished game should retain what actually made it worth watching.
+      // Previously every final reverted to its pregame prediction, which made
+      // classic finishes and major upsets look ordinary after the buzzer.
+      const homeScore = Number(home.score ?? 0);
+      const awayScore = Number(away.score ?? 0);
+      const winnerIsHome = homeScore > awayScore;
+      const winnerRank = winnerIsHome ? homeRank : awayRank;
+      const loserRank = winnerIsHome ? awayRank : homeRank;
+      const winnerWasRoadTeam = !winnerIsHome && !competition.neutralSite;
+      const rankedUpset = loserRank !== undefined && (winnerRank === undefined || winnerRank > loserRank);
+      const upsetBonus = rankedUpset
+        ? (loserRank <= 5 ? 10 : loserRank <= 10 ? 8 : 5)
+          + (winnerRank === undefined ? 3 : Math.min(3, Math.max(0, Math.floor((winnerRank - loserRank) / 6))))
+          + (winnerWasRoadTeam ? 3 : 0)
+        : 0;
+      const finalCloseness = clamp(32 - margin * 2, 0, 32);
+      const finalDrama = period >= 3 ? 18 : margin <= 3 ? 14 : margin <= 6 ? 9 : margin <= 10 ? 4 : 0;
+      const finalExcitement = state === 'post'
+        ? Math.round(clamp(20 + finalCloseness + finalDrama + qualityRatio * 30 + upsetBonus, 25, 99))
+        : undefined;
       const gameProgress = period >= 3
         ? 1
         : period === 2
@@ -450,7 +476,9 @@ export async function GET(request: NextRequest) {
       const liveWeight = state === 'in' ? clamp(0.05 + gameProgress * 0.89, 0.05, 0.94) : 0;
       const watchability = state === 'in' && liveExcitement !== undefined
         ? Math.round(clamp(pregameWatchability * (1 - liveWeight) + liveExcitement * liveWeight, 0, 99))
-        : pregameWatchability;
+        : state === 'post' && finalExcitement !== undefined
+          ? finalExcitement
+          : pregameWatchability;
       const liveRankScore = state === 'in' && liveExcitement !== undefined
         ? watchability
         : undefined;
@@ -516,6 +544,7 @@ export async function GET(request: NextRequest) {
         state,
         status: event.status?.type?.shortDetail || event.status?.type?.description || '',
         liveExcitement,
+        finalExcitement,
         liveRankScore,
         liveFactors,
         espnWinProbability,
