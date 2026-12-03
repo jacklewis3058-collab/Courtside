@@ -4,6 +4,8 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  NEXT_PUBLIC_ADSENSE_ENABLED = "true"
+  NEXT_PUBLIC_GOOGLE_ADSENSE_CLIENT = "ca-pub-7896203632960891"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"

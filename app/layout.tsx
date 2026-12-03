@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { AdSenseScript } from '@/components/ads/adsense-script';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -18,7 +19,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <AdSenseScript />
+        {children}
+      </body>
     </html>
   );
 }
