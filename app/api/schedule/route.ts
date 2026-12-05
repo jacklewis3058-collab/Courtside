@@ -5,6 +5,17 @@ import { matchupQualityGuardrail, matchupQualityIndex, matchupRatingCloseness, n
 
 const NCAA_DATA = 'https://ncaa-api.henrygd.me/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings';
 const KENPOM_API = 'https://kenpom.com/api.php';
+const RIVALRY_BONUS_POINTS = 5;
+const NAILBITER_WINDOW_SECONDS = 420;
+const NAILBITER_MARGIN = 5;
+const AP_QUALITY_MAX_RANK = 25;
+const KENPOM_QUALITY_MAX_RANK = 50;
+const NET_QUALITY_MAX_RANK = 50;
+
+// Netlify functions can remain warm between requests, but clients also send the
+// fire history they have observed so a completed fire game is not forgotten
+// when a different serverless instance handles the next refresh.
+const fireGameHistory = new Map<number, number>();
 
 type EspnCompetitor = {
   homeAway: 'home' | 'away';
@@ -41,9 +52,8 @@ const rivalryLevels: Record<string, number> = {
   'georgia|georgia tech': 3,
 };
 
-// Rivalry is a limited context score, not a substitute for basketball quality. Only an
-// iconic 5/5 rivalry gets a large enough lift to materially change the order.
-const rivalryPoints: Record<number, number> = { 5: 8, 4: 5, 3: 3, 2: 1, 1: 0 };
+// The supplied algorithm applies one fixed bonus to every verified rivalry.
+// Rivalry level remains presentation context, not a second scoring adjustment.
 
 // Early-season records are noisy, so established team strength keeps proven
 // high-level programs and excellent mid-majors from being treated as generic.
@@ -154,7 +164,17 @@ const winPct = (summary: string) => {
   const [wins, losses] = summary.split('-').map(Number);
   return Number.isFinite(wins) && Number.isFinite(losses) && wins + losses > 0 ? wins / (wins + losses) : 0.5;
 };
-const pairKey = (a: string, b: string) => [a.toLowerCase(), b.toLowerCase()].sort().join('|');
+const rivalryTeamAliases: Record<string, string> = {
+  'arizona st': 'arizona state',
+  'kansas st': 'kansas state',
+  'michigan st': 'michigan state',
+  "st mary's": "saint mary's",
+};
+const rivalryTeamName = (name: string) => {
+  const normalized = name.toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
+  return rivalryTeamAliases[normalized] ?? normalized;
+};
+const pairKey = (a: string, b: string) => [rivalryTeamName(a), rivalryTeamName(b)].sort().join('|');
 
 type AttendanceProfile = { average: number; peak: number; samples: number };
 type AttendanceCacheEntry = { expiresAt: number; profiles?: Map<string, AttendanceProfile>; pending?: Promise<Map<string, AttendanceProfile>> };
@@ -271,6 +291,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Use a date in YYYY-MM-DD format.' }, { status: 400 });
   }
 
+  const clientFireHistory = new Set(
+    (request.nextUrl.searchParams.get('fireHistory') ?? '')
+      .split(',')
+      .map(Number)
+      .filter((id) => Number.isFinite(id) && id > 0)
+      .slice(0, 100),
+  );
+  const historyCutoff = Date.now() - 36 * 60 * 60 * 1000;
+  for (const [gameId, lastSeen] of fireGameHistory) {
+    if (lastSeen < historyCutoff) fireGameHistory.delete(gameId);
+  }
+
   const espnDate = date.replaceAll('-', '');
   const url = `https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/scoreboard?dates=${espnDate}&limit=500&groups=50`;
 
@@ -317,12 +349,18 @@ export async function GET(request: NextRequest) {
       const spreadMatch = oddsText.match(/(-?\d+(?:\.\d+)?)$/);
       const spread = spreadMatch ? Math.abs(Number(spreadMatch[1])) : undefined;
       const rivalryLevel = rivalryLevels[pairKey(home.team.shortDisplayName, away.team.shortDisplayName)] ?? 0;
-      const rivalryScore = rivalryPoints[rivalryLevel] ?? 0;
+      const isRivalry = rivalryLevel > 0;
+      const rivalryScore = isRivalry ? RIVALRY_BONUS_POINTS : 0;
       const eventNote = competition.notes?.[0]?.headline ?? '';
       const homeProgramQuality = programQuality[home.team.shortDisplayName.toLowerCase()] ?? 0.52;
       const awayProgramQuality = programQuality[away.team.shortDisplayName.toLowerCase()] ?? 0.52;
       const homeRating = teamRating(home.team.shortDisplayName);
       const awayRating = teamRating(away.team.shortDisplayName);
+      const teamIsHighQuality = (apRank: number | undefined, rating: TeamRating) =>
+        (apRank !== undefined && apRank <= AP_QUALITY_MAX_RANK)
+        || (rating.kenPomRank !== undefined && rating.kenPomRank <= KENPOM_QUALITY_MAX_RANK)
+        || (rating.netRank !== undefined && rating.netRank <= NET_QUALITY_MAX_RANK);
+      const highQuality = teamIsHighQuality(homeRank, homeRating) && teamIsHighQuality(awayRank, awayRating);
       const averageRecordQuality = (homeWinPct + awayWinPct) / 2;
       const averageProgramQuality = (homeProgramQuality + awayProgramQuality) / 2;
       const provenQualityMatchup = homeProgramQuality >= 0.7 && awayProgramQuality >= 0.7;
@@ -390,7 +428,6 @@ export async function GET(request: NextRequest) {
         baselineOccupancy
           + (bothRanked ? 0.08 : oneRanked ? 0.04 : 0)
           + Math.min(opponentDemand / 100, 0.06)
-          + (rivalryLevel ? Math.min(rivalryLevel * 0.012, 0.06) : 0)
           + timingBonus * 0.01
           + formAdjustment / 250
           - (lowerDivisionOpponent ? 0.12 : 0),
@@ -398,11 +435,11 @@ export async function GET(request: NextRequest) {
         1,
       ) * 100);
       const occupancyScore = projectedOccupancy !== undefined ? occupancyAtmosphere(projectedOccupancy / 100) : 0;
-      const demandScore = clamp(48 + rankedDemand * 4 + opponentDemand * 3 + rivalryLevel * 5 + timingBonus * 3, 35, 96);
+      const demandScore = clamp(48 + rankedDemand * 4 + opponentDemand * 3 + timingBonus * 3, 35, 96);
       const intensityScore = knownHomeAtmosphere ?? 60;
       const crowdScore = Math.round(clamp(
         competition.neutralSite
-          ? 48 + averageProgramQuality * 18 + rankedDemand + Math.min(rivalryScore, 3) + timingBonus
+          ? 48 + averageProgramQuality * 18 + rankedDemand + timingBonus
           : occupancyScore * 0.55 + intensityScore * 0.25 + demandScore * 0.15 + (50 + timingBonus * 10) * 0.05 + venueAdjustment,
         25,
         96,
@@ -418,16 +455,16 @@ export async function GET(request: NextRequest) {
               : 'Low';
       const nationalSignificance = bothRanked ? 5 : oneRanked ? 3 : 0;
       const crowdContribution = crowdScore * 0.08;
-      const rawWatchability = competitiveness + crowdContribution + matchupQuality + rivalryScore + nationalSignificance + qualityGuardrail.adjustment;
-      const contextCeiling = rivalryLevel === 5 ? Math.max(qualityGuardrail.ceiling, 78) : qualityGuardrail.ceiling;
-      const scoreCeiling = lowerDivisionOpponent ? 48 : contextCeiling;
+      const rawWatchabilityWithoutRivalry = competitiveness + crowdContribution + matchupQuality + nationalSignificance + qualityGuardrail.adjustment;
+      const scoreCeiling = lowerDivisionOpponent ? 48 : qualityGuardrail.ceiling;
       const qualityRatio = clamp(matchupQuality / 50, 0, 1);
       // Give genuinely strong, competitive matchups a friendlier presentation
       // curve while preserving the quality ceilings for weak games.
       const pregamePresentationBoost = 6
         + (qualityRatio >= 0.75 ? 4 : qualityRatio >= 0.6 ? 2 : 0)
         + (projectedCloseness >= 0.75 ? 2 : 0);
-      const pregameWatchability = Math.round(clamp(rawWatchability + pregamePresentationBoost, 0, scoreCeiling));
+      const pregameWithoutRivalry = Math.round(clamp(rawWatchabilityWithoutRivalry + pregamePresentationBoost, 0, scoreCeiling));
+      const pregameWatchability = Math.round(clamp(pregameWithoutRivalry + rivalryScore, 0, 100));
       const liveCloseness = clamp(40 - margin * 4, 0, 40);
       const liveProgress = period >= 3
         ? 25
@@ -441,9 +478,25 @@ export async function GET(request: NextRequest) {
             + (clockSeconds <= 120 && margin <= 6 ? 8 : 0)
             + (clockSeconds <= 30 && margin <= 3 ? 8 : 0)
           : 0;
-      const liveExcitement = state === 'in'
-        ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12 + rivalryScore, 30, 99))
+      const liveQualityCeiling = highQuality ? 99 : Math.min(90, scoreCeiling + 16);
+      const liveExcitementWithoutRivalry = state === 'in'
+        ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12, 30, liveQualityCeiling))
         : undefined;
+      const liveExcitement = liveExcitementWithoutRivalry !== undefined
+        ? Math.round(clamp(liveExcitementWithoutRivalry + rivalryScore, 30, 100))
+        : undefined;
+
+      const hasConfirmedLiveData = state === 'in'
+        && home.score !== undefined
+        && away.score !== undefined
+        && Number.isFinite(margin)
+        && Number.isFinite(period)
+        && Number.isFinite(clockSeconds);
+      const inNailbiterWindow = period >= 3 || (period === 2 && clockSeconds <= NAILBITER_WINDOW_SECONDS);
+      const nailbiter = hasConfirmedLiveData && inNailbiterWindow && margin <= NAILBITER_MARGIN;
+      const fire = nailbiter && highQuality;
+      const eventId = Number(event.id);
+      if (fire) fireGameHistory.set(eventId, Date.now());
 
       // A finished game should retain what actually made it worth watching.
       // Previously every final reverted to its pregame prediction, which made
@@ -462,9 +515,19 @@ export async function GET(request: NextRequest) {
         : 0;
       const finalCloseness = clamp(32 - margin * 2, 0, 32);
       const finalDrama = period >= 3 ? 18 : margin <= 3 ? 14 : margin <= 6 ? 9 : margin <= 10 ? 4 : 0;
-      const finalExcitement = state === 'post'
-        ? Math.round(clamp(20 + finalCloseness + finalDrama + qualityRatio * 30 + upsetBonus + rivalryScore, 25, 99))
+      const finalQualityCeiling = highQuality ? 99 : Math.min(90, scoreCeiling + 16);
+      const finalExcitementWithoutRivalry = state === 'post'
+        ? Math.round(clamp(20 + finalCloseness + finalDrama + qualityRatio * 30 + upsetBonus, 25, finalQualityCeiling))
         : undefined;
+      const finalExcitement = finalExcitementWithoutRivalry !== undefined
+        ? Math.round(clamp(finalExcitementWithoutRivalry + rivalryScore, 25, 100))
+        : undefined;
+      const inferredCompletedFire = state === 'post' && highQuality && margin <= NAILBITER_MARGIN;
+      const wasFireGame = fire
+        || clientFireHistory.has(eventId)
+        || fireGameHistory.has(eventId)
+        || inferredCompletedFire;
+      if (state === 'post' && wasFireGame) fireGameHistory.set(eventId, Date.now());
       const gameProgress = period >= 3
         ? 1
         : period === 2
@@ -474,13 +537,17 @@ export async function GET(request: NextRequest) {
       // By halftime the live situation is roughly half the score; late in the
       // second half and overtime it becomes the dominant signal.
       const liveWeight = state === 'in' ? clamp(0.05 + gameProgress * 0.89, 0.05, 0.94) : 0;
-      const watchability = state === 'in' && liveExcitement !== undefined
-        ? Math.round(clamp(pregameWatchability * (1 - liveWeight) + liveExcitement * liveWeight, 0, 99))
+      const watchability = state === 'in' && liveExcitementWithoutRivalry !== undefined
+        ? Math.round(clamp(
+            pregameWithoutRivalry * (1 - liveWeight) + liveExcitementWithoutRivalry * liveWeight + rivalryScore,
+            0,
+            100,
+          ))
         : state === 'post' && finalExcitement !== undefined
           ? finalExcitement
           : pregameWatchability;
       const liveRankScore = state === 'in' && liveExcitement !== undefined
-        ? watchability
+        ? fire ? 100 : watchability
         : undefined;
       let espnWinProbability;
       if (state === 'in') {
@@ -496,13 +563,16 @@ export async function GET(request: NextRequest) {
         } catch {}
       }
       const liveFactors = state === 'in' ? [
+        fire ? '🔥 high-quality nail-biter' : nailbiter ? 'nail-biter: five points or fewer in the final seven minutes' : null,
         margin <= 3 ? 'one-possession game' : margin <= 8 ? 'close game' : null,
         period >= 3 ? 'overtime' : period === 2 && clockSeconds <= 300 ? 'late second half' : period === 2 ? 'second half' : 'first half',
-        qualityRatio >= 0.78 ? 'high-quality matchup' : qualityRatio >= 0.65 ? 'solid team quality' : null,
+        highQuality ? 'both teams meet the AP/KenPom/NET quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : null,
+        isRivalry ? `verified rivalry: +${RIVALRY_BONUS_POINTS}` : null,
         `${Math.round(liveWeight * 100)}% live-game weighting`,
       ].filter(Boolean) : [];
 
       const tags = [
+        fire ? '🔥 Fire game' : nailbiter ? 'Nail-biter' : null,
         bothRanked ? 'Ranked matchup' : oneRanked ? 'Top 25 team' : null,
         projectedCloseness >= 0.82 ? 'Highly competitive' : projectedCloseness >= 0.7 ? 'Competitive matchup' : null,
         !oneRanked && !qualityGuardrail.limited ? 'Quality unranked matchup' : null,
@@ -523,11 +593,23 @@ export async function GET(request: NextRequest) {
         lowerDivisionOpponent ? 'lower-division opponent limits the pregame ceiling' : null,
         qualityGuardrail.limited ? `team quality limits this game's pregame ceiling to ${scoreCeiling}` : null,
         provenQualityMatchup ? 'two proven quality programs' : null,
-        rivalryScore ? `${rivalryLevel}/5 rivalry strength (${rivalryScore} points)` : null,
+        rivalryScore ? `verified rivalry adds ${RIVALRY_BONUS_POINTS} points once` : null,
+      ].filter(Boolean);
+
+      const missingFields = [
+        awayRating.kenPomRank === undefined ? 'away.kenpom_rank' : null,
+        homeRating.kenPomRank === undefined ? 'home.kenpom_rank' : null,
+        awayRating.netRank === undefined ? 'away.net_rank' : null,
+        homeRating.netRank === undefined ? 'home.net_rank' : null,
+        'away.recent_form',
+        'home.recent_form',
+        spread === undefined ? 'vegas_spread' : null,
+        (state === 'pre' || state === 'in') && !espnWinProbability ? 'espn_win_probability' : null,
+        state === 'in' && !hasConfirmedLiveData ? 'confirmed_live_clock_or_margin' : null,
       ].filter(Boolean);
 
       return {
-        id: Number(event.id),
+        id: eventId,
         date: event.date,
         time: '',
         network: competition.broadcasts?.flatMap((item: any) => item.names ?? []).join(' · ') || 'Broadcast TBD',
@@ -547,6 +629,10 @@ export async function GET(request: NextRequest) {
         finalExcitement,
         liveRankScore,
         liveFactors,
+        nailbiter,
+        highQuality,
+        fire,
+        wasFireGame,
         espnWinProbability,
         neutralSite: Boolean(competition.neutralSite),
         crowdConfidence,
@@ -559,11 +645,22 @@ export async function GET(request: NextRequest) {
           venueAdjustment ? 'venue-specific adjustment' : null,
           opponentDemand >= 3 ? 'strong opponent demand' : null,
           rankedDemand ? 'ranked-team demand' : null,
-          rivalryLevel ? 'rivalry demand' : null,
           lowerDivisionOpponent ? 'lower-division demand penalty' : null,
           timingBonus >= 2 ? 'weekend or evening boost' : null,
         ].filter(Boolean),
         rankingReasons,
+        missingFields,
+        algorithmInputs: {
+          away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, recentForm: null },
+          home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, recentForm: null },
+          vegasSpread: spread ?? null,
+          espnWinProbability: espnWinProbability ?? null,
+          liveMargin: state === 'in' ? margin : null,
+          timeRemaining: state === 'in' ? clockSeconds : null,
+          gameStatus: state === 'pre' ? 'pregame' : state === 'in' ? 'live' : 'final',
+          period,
+          isRivalry,
+        },
         breakdown: { competitiveness: Math.round(competitiveness), crowd: Math.round(crowdContribution), matchupQuality: Math.round(matchupQuality), rivalry: rivalryScore, nationalSignificance },
       };
     }))).filter(Boolean);
@@ -575,7 +672,7 @@ export async function GET(request: NextRequest) {
     );
     const strongGameCount = baseOrder.filter((game: any) => game.watchability >= 70).length;
     const tenthBestScore = baseOrder[9]?.watchability ?? 100;
-    let finalOrder = baseOrder;
+    let normalOrder = baseOrder;
 
     // On a genuinely weak slate, give ranked teams visibility without changing
     // their model score or letting the rule place them inside the top ten.
@@ -594,10 +691,52 @@ export async function GET(request: NextRequest) {
           game.rankingReasons = [...game.rankingReasons, 'top-15 visibility on a slate with fewer than ten strong matchups'];
         }
       });
-      finalOrder = [...topTen, ...rankedVisibilityGames, ...remainingGames];
+      normalOrder = [...topTen, ...rankedVisibilityGames, ...remainingGames];
     }
 
-    finalOrder.forEach((game: any, index: number) => { game.rankingOrder = index + 1; });
+    normalOrder.forEach((game: any, index: number) => { game.baseRank = index + 1; });
+
+    const activeFireGames = normalOrder
+      .filter((game: any) => game.state === 'in' && game.fire)
+      .sort((a: any, b: any) =>
+        (a.algorithmInputs.liveMargin ?? Number.POSITIVE_INFINITY) - (b.algorithmInputs.liveMargin ?? Number.POSITIVE_INFINITY)
+        || a.baseRank - b.baseRank
+        || a.id - b.id,
+      );
+    const completedFireGames = normalOrder
+      .filter((game: any) => game.state === 'post' && game.wasFireGame)
+      .sort((a: any, b: any) =>
+        a.baseRank - b.baseRank
+        || new Date(b.date).getTime() - new Date(a.date).getTime()
+        || a.id - b.id,
+      );
+    const overrideIds = new Set([...activeFireGames, ...completedFireGames].map((game: any) => game.id));
+    const ordinaryGames = normalOrder.filter((game: any) => !overrideIds.has(game.id));
+    let finalOrder = normalOrder;
+
+    if (activeFireGames.length) {
+      finalOrder = [...activeFireGames, ...completedFireGames, ...ordinaryGames];
+    } else if (completedFireGames.length) {
+      const bestCompletedFire = completedFireGames[0];
+      const betterRemainingGame = ordinaryGames.find((game: any) =>
+        (game.state === 'pre' || game.state === 'in') && game.baseRank < bestCompletedFire.baseRank,
+      );
+      const remainingOrdinaryGames = betterRemainingGame
+        ? ordinaryGames.filter((game: any) => game.id !== betterRemainingGame.id)
+        : ordinaryGames;
+      finalOrder = betterRemainingGame
+        ? [betterRemainingGame, ...completedFireGames, ...remainingOrdinaryGames]
+        : [...completedFireGames, ...ordinaryGames];
+    }
+
+    finalOrder.forEach((game: any, index: number) => {
+      game.rankingOrder = index + 1;
+      if (game.fire) {
+        game.rankingReasons = [...game.rankingReasons, `🔥 temporary #${index + 1}: high-quality nail-biter override`];
+      } else if (game.state === 'post' && game.wasFireGame) {
+        game.rankingReasons = [...game.rankingReasons, `completed fire game retained at #${index + 1}; live labels removed`];
+      }
+    });
 
     return NextResponse.json({
       date,
@@ -605,6 +744,13 @@ export async function GET(request: NextRequest) {
       source: 'ESPN schedule reference',
       sourceUrl: 'https://www.espn.com/mens-college-basketball/schedule',
       ratingSources: { net: netRatings.size > 0, kenPom: kenPomRatings.size > 0, earlySeasonModel: usingEarlySeasonModel },
+      algorithm: {
+        version: 'rivalry-fire-2026-12-05',
+        rivalryBonusPoints: RIVALRY_BONUS_POINTS,
+        nailbiterWindowSeconds: NAILBITER_WINDOW_SECONDS,
+        nailbiterMargin: NAILBITER_MARGIN,
+        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK },
+      },
     });
   } catch (error) {
     return NextResponse.json({ error: 'The ESPN schedule could not be loaded right now.' }, { status: 502 });

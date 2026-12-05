@@ -14,7 +14,8 @@ type Game = {
   away: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; color: string; logo?: string; score?: string };
   home: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; color: string; logo?: string; score?: string };
   venue: string; city: string; watchability: number; pregameWatchability?: number; crowd: number; margin: string; tags: string[]; conference: string;
-  date?: string; state?: 'pre' | 'in' | 'post'; status?: string; liveExcitement?: number; liveRankScore?: number; liveFactors?: string[]; neutralSite?: boolean; rankingReasons?: string[];
+  date?: string; state?: 'pre' | 'in' | 'post'; status?: string; liveExcitement?: number; finalExcitement?: number; liveRankScore?: number; liveFactors?: string[]; neutralSite?: boolean; rankingReasons?: string[];
+  nailbiter?: boolean; highQuality?: boolean; fire?: boolean; wasFireGame?: boolean; baseRank?: number; missingFields?: string[];
   espnWinProbability?: { away: number; home: number; asOf?: string };
   breakdown?: { competitiveness: number; crowd: number; matchupQuality: number; rivalry: number; nationalSignificance: number };
   crowdConfidence?: 'High' | 'Medium' | 'Low'; crowdFactors?: string[]; projectedOccupancy?: number;
@@ -76,8 +77,8 @@ function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) =
       : game.away.rank || game.home.rank
         ? `a Top 25 team is in action; competitiveness and atmosphere are still provisional.`
         : `it currently leads the provisional model for this date; detailed matchup inputs are still being added.`;
-  return <article className={`featured-card clickable-game ${game.state === 'in' ? 'is-live' : ''}`} role="button" tabIndex={0} onClick={() => onSelect(game)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(game); }}>
-    <div className="featured-topline"><div><span className="live-dot" /> {game.state === 'in' ? 'LIVE NOW' : game.state === 'post' ? 'FINAL' : 'TONIGHT\'S PICK'}</div><span>{game.state === 'in' || game.state === 'post' ? game.status : game.time} · {game.network}</span></div>
+  return <article className={`featured-card clickable-game ${game.state === 'in' ? 'is-live' : ''} ${game.fire ? 'is-fire' : ''}`} role="button" tabIndex={0} onClick={() => onSelect(game)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(game); }}>
+    <div className="featured-topline"><div><span className="live-dot" /> {game.fire ? '🔥 FIRE GAME · #1 LIVE' : game.nailbiter ? 'LIVE NAIL-BITER' : game.state === 'in' ? 'LIVE NOW' : game.state === 'post' ? 'FINAL' : 'TONIGHT\'S PICK'}</div><span>{game.state === 'in' || game.state === 'post' ? game.status : game.time} · {game.network}</span></div>
     <div className="featured-body">
       <div className="featured-matchup">
         <div className="featured-team"><TeamMark team={game.away} /><div><span className="eyebrow">AWAY · {game.away.record}</span><h2>{game.away.rank && <b>#{game.away.rank}</b>} {game.away.name}</h2></div>{game.state !== 'pre' && <strong key={game.away.score} className="featured-game-score">{game.away.score}</strong>}</div>
@@ -99,9 +100,9 @@ function FeaturedGame({ game, onSelect }: { game: Game; onSelect: (game: Game) =
 }
 
 function GameRow({ game, index, onSelect }: { game: Game; index: number; onSelect: (game: Game) => void }) {
-  return <article className={`game-row clickable-game ${game.state === 'in' ? 'is-live' : ''} ${game.state === 'post' ? 'is-final' : ''}`} role="button" tabIndex={0} onClick={() => onSelect(game)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(game); }}>
+  return <article className={`game-row clickable-game ${game.state === 'in' ? 'is-live' : ''} ${game.state === 'post' ? 'is-final' : ''} ${game.fire ? 'is-fire' : ''}`} role="button" tabIndex={0} onClick={() => onSelect(game)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') onSelect(game); }}>
     <div className="rank-number">{index + 2}</div>
-    <div className="game-time"><strong>{game.state === 'in' ? <><i /> LIVE</> : game.state === 'post' ? 'FINAL' : game.time}</strong>{game.state !== 'pre' && <span>{game.status}</span>}</div>
+    <div className="game-time"><strong>{game.fire ? <>🔥 FIRE</> : game.nailbiter ? <><i /> NAIL-BITER</> : game.state === 'in' ? <><i /> LIVE</> : game.state === 'post' ? 'FINAL' : game.time}</strong>{game.state !== 'pre' && <span>{game.status}</span>}</div>
     <div className="compact-matchup">
       <div><TeamMark team={game.away} /><span>{game.away.rank && <b>#{game.away.rank} </b>}{game.away.name}</span>{game.state !== 'pre' ? <b key={game.away.score} className="row-game-score">{game.away.score}</b> : <small>{game.away.record}</small>}</div>
       <div><TeamMark team={game.home} /><span>{game.home.rank && <b>#{game.home.rank} </b>}{game.home.name} <em>HOME</em></span>{game.state !== 'pre' ? <b key={game.home.score} className="row-game-score">{game.home.score}</b> : <small>{game.home.record}</small>}</div>
@@ -154,7 +155,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     ['Crowd atmosphere', breakdown.crowd, 8],
     ['National significance', breakdown.nationalSignificance, 5],
   ];
-  if (breakdown.rivalry > 0) breakdownRows.splice(2, 0, ['Rivalry', breakdown.rivalry, 8]);
+  if (breakdown.rivalry > 0) breakdownRows.splice(2, 0, ['Verified rivalry', breakdown.rivalry, 5]);
   const displayedEspnProbability: ProbabilityResult | undefined = game.state === 'in' && game.espnWinProbability
     ? {
         provider: 'ESPN',
@@ -178,7 +179,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
       <div className={`detail-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={16} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
     </div>
     <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} occupancy={game.projectedOccupancy} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
-    <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul></section>
+    <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul>{game.missingFields?.length ? <p className="market-disclaimer">Missing model inputs are kept null: {game.missingFields.join(', ')}.</p> : null}</section>
     <section className="detail-section"><div className="detail-section-title"><h3>{game.state === 'in' ? 'Pregame watchability breakdown' : 'Watchability breakdown'}</h3><span>{game.state === 'in' ? `${game.pregameWatchability ?? game.watchability} pregame · ${game.watchability} live` : `${game.watchability}/100`}</span></div><div className="breakdown-grid">
       {breakdownRows.map(([label, value, max]) => <div key={label}><span>{label}</span><b>{value}/{max}</b><i><em style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></i></div>)}
     </div></section>
@@ -188,20 +189,20 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
 }
 
 function LiveBoard({ games, lastUpdated, onSelect }: { games: Game[]; lastUpdated?: Date | null; onSelect: (game: Game) => void }) {
-  const liveGames = [...games].filter((game) => game.state === 'in').sort((a, b) => (b.liveRankScore ?? 0) - (a.liveRankScore ?? 0) || (b.liveExcitement ?? 0) - (a.liveExcitement ?? 0));
-  if (!liveGames.length) return <section className="live-board" id="live"><div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>No Division I games are live right now</h2><p>ESPN is checked every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-refreshing</Badge></div><div className="live-rule"><Sparkles size={16} /><p>Every active game is eligible. Score margin, game clock, second-half pressure, overtime, and matchup quality determine how quickly it moves up.</p></div></section>;
+  const liveGames = [...games].filter((game) => game.state === 'in').sort((a, b) => (a.rankingOrder ?? 9999) - (b.rankingOrder ?? 9999));
+  if (!liveGames.length) return <section className="live-board" id="live"><div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>No Division I games are live right now</h2><p>ESPN is checked every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-refreshing</Badge></div><div className="live-rule"><Sparkles size={16} /><p>Nail-biters activate only in the final seven minutes or overtime at a five-point margin or less. If both teams meet the AP, KenPom, or NET quality rule, the game becomes 🔥 and moves to #1.</p></div></section>;
   const leader = liveGames[0];
   return <section className="live-board" id="live">
-    <div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>Crazy games, regardless of the matchup</h2><p>Scores and clocks refresh from ESPN every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-updating</Badge></div>
+    <div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>Live nail-biters and 🔥 games</h2><p>Scores and clocks refresh from ESPN every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-updating</Badge></div>
     <button className="live-feature" onClick={() => onSelect(leader)}>
-      <div className="live-rank">#1 <small>LIVE</small></div>
+      <div className="live-rank">#1 <small>{leader.fire ? '🔥 FIRE' : leader.nailbiter ? 'NAIL-BITER' : 'LIVE'}</small></div>
       <div className="live-teams"><div><strong>{leader.away.name}</strong><b key={leader.away.score}>{leader.away.score}</b></div><div><strong>{leader.home.name}</strong><b key={leader.home.score}>{leader.home.score}</b></div><span><i /> {leader.status}</span></div>
       <div className="live-excitement"><strong>{leader.watchability}</strong><span>LIVE<br />WATCH</span></div>
       <div className="live-reasons"><span><Flame size={13} /> {(leader.liveFactors ?? ['Live action'])[0]}</span><span>{(leader.liveFactors ?? []).slice(1).join(' · ') || 'All games eligible'}</span><span>{leader.network}</span></div>
       <div className="pregame-history"><span>Pregame watchability</span><strong>{leader.pregameWatchability ?? leader.watchability}</strong><small>The live score now changes as ESPN updates the game.</small></div>
     </button>
     {liveGames.slice(1, 5).map((game, index) => <button className="live-compact" key={game.id} onClick={() => onSelect(game)}><div className="live-rank">#{index + 2}<small>LIVE</small></div><div><strong>{game.away.name}<b key={game.away.score}>{game.away.score}</b></strong><strong>{game.home.name}<b key={game.home.score}>{game.home.score}</b></strong><span><i /> {game.status}</span></div><div className="live-excitement"><strong>{game.watchability}</strong><span>LIVE WATCH</span></div></button>)}
-    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> a close game rises as the clock gets later. Overtime and late one-possession finishes surge, while strong team-quality matchups receive an additional boost. Every live game remains eligible.</p></div>
+    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> only second-half games inside 7:00—or overtime—with a margin of five or less earn the nail-biter label. A nail-biter becomes 🔥 only when both teams independently qualify through AP Top 25, KenPom Top 50, or NET Top 50.</p></div>
   </section>;
 }
 
@@ -252,11 +253,19 @@ export default function Home() {
     const controller = new AbortController();
     const loadSchedule = (silent = false) => {
       if (!silent) { setLoading(true); setScheduleError(''); }
-      fetch(`/api/schedule?date=${selectedDate}&t=${Date.now()}`, { signal: controller.signal, cache: 'no-store' })
+      const fireHistoryKey = `courtside-fire-history:${selectedDate}`;
+      let observedFireIds: number[] = [];
+      try { observedFireIds = JSON.parse(window.localStorage.getItem(fireHistoryKey) ?? '[]'); } catch {}
+      const params = new URLSearchParams({ date: selectedDate, t: String(Date.now()) });
+      if (observedFireIds.length) params.set('fireHistory', observedFireIds.slice(-100).join(','));
+      fetch(`/api/schedule?${params}`, { signal: controller.signal, cache: 'no-store' })
         .then((response) => response.json().then((body: any) => ({ ok: response.ok, body })))
         .then(({ ok, body }) => {
           if (!ok) throw new Error(body.error || 'Schedule unavailable');
           const nextGames = body.games.map((game: Game) => ({ ...game, time: formatGameTime(game.date) }));
+          const updatedFireIds = new Set(observedFireIds);
+          nextGames.forEach((game: Game) => { if (game.fire || game.wasFireGame) updatedFireIds.add(game.id); });
+          window.localStorage.setItem(fireHistoryKey, JSON.stringify([...updatedFireIds].slice(-100)));
           setScheduleGames(nextGames);
           setSelectedGame((current) => current ? nextGames.find((game: Game) => game.id === current.id) ?? current : null);
           setLastScheduleUpdate(new Date()); setScheduleError('');
@@ -277,18 +286,18 @@ export default function Home() {
   const searchedGames = useMemo(() => scheduleGames.filter((game) => `${game.away.name} ${game.home.name} ${game.conference} ${game.network}`.toLowerCase().includes(query.toLowerCase())), [query, scheduleGames]);
   const filtered = useMemo(() => {
     const ranked = [...searchedGames];
-    const currentValue = (game: Game) => game.state === 'in' ? Math.max(game.watchability, game.liveRankScore ?? 0) : game.watchability;
     if (activeSection === 'rivalries') return ranked.filter((game) => game.tags.some((tag) => /rival/i.test(tag)) || (game.breakdown?.rivalry ?? 0) > 0).sort((a, b) => (b.breakdown?.rivalry ?? 0) - (a.breakdown?.rivalry ?? 0) || b.watchability - a.watchability);
     if (activeSection === 'crowds') return ranked.sort((a, b) => b.crowd - a.crowd || b.watchability - a.watchability);
     if (activeFilter === 'All games') return ranked.sort((a, b) => new Date(a.date ?? 0).getTime() - new Date(b.date ?? 0).getTime());
     if (activeFilter === 'Top 25') return ranked.filter((game) => game.away.rank || game.home.rank).sort((a, b) => b.watchability - a.watchability);
     if (activeFilter === 'On TV') return ranked.filter((game) => game.network !== 'Broadcast TBD').sort((a, b) => (a.rankingOrder ?? 9999) - (b.rankingOrder ?? 9999));
-    return ranked.sort((a, b) => currentValue(b) - currentValue(a) || (a.rankingOrder ?? 9999) - (b.rankingOrder ?? 9999));
+    return ranked.sort((a, b) => (a.rankingOrder ?? 9999) - (b.rankingOrder ?? 9999));
   }, [activeFilter, activeSection, searchedGames]);
   const dateOptions = [-2, -1, 0, 1, 2].map((offset) => ({ key: shiftDate(selectedDate, offset), date: fromDateKey(shiftDate(selectedDate, offset)) }));
   const selectedDateObject = fromDateKey(selectedDate);
-  const topLive = [...scheduleGames].filter((game) => game.state === 'in').sort((a, b) => (b.liveRankScore ?? 0) - (a.liveRankScore ?? 0) || (b.liveExcitement ?? 0) - (a.liveExcitement ?? 0))[0];
+  const topLive = [...scheduleGames].filter((game) => game.state === 'in').sort((a, b) => (a.rankingOrder ?? 9999) - (b.rankingOrder ?? 9999))[0];
   const liveCount = scheduleGames.filter((game) => game.state === 'in').length;
+  const nailbiterCount = scheduleGames.filter((game) => game.nailbiter).length;
   return <main>
     <header className="site-header"><div className="header-inner">
       <a className="brand" href="#" aria-label="Courtside home"><img className="brand-logo" src="/courtside-logo.png" alt="Courtside" /></a>
@@ -297,7 +306,7 @@ export default function Home() {
     </div></header>
     <div className="app-shell">
       <aside className="left-rail">
-        <p className="rail-label">DISCOVER</p><button className={activeSection === 'games' ? 'active' : ''} onClick={() => { openSection('games'); setActiveFilter('Best games'); }}><Flame size={18} /> Best Games</button><button className={activeSection === 'rivalries' ? 'active' : ''} onClick={() => openSection('rivalries')}><Trophy size={18} /> Rivalries</button><button className={activeSection === 'crowds' ? 'active' : ''} onClick={() => openSection('crowds')}><Users size={18} /> Best Crowds</button><button className={activeSection === 'live' ? 'active' : ''} onClick={() => openSection('live')}><Radio size={18} /> Live Nail-Biters <span className="count">{scheduleGames.filter((game) => game.state === 'in').length}</span></button>
+        <p className="rail-label">DISCOVER</p><button className={activeSection === 'games' ? 'active' : ''} onClick={() => { openSection('games'); setActiveFilter('Best games'); }}><Flame size={18} /> Best Games</button><button className={activeSection === 'rivalries' ? 'active' : ''} onClick={() => openSection('rivalries')}><Trophy size={18} /> Rivalries</button><button className={activeSection === 'crowds' ? 'active' : ''} onClick={() => openSection('crowds')}><Users size={18} /> Best Crowds</button><button className={activeSection === 'live' ? 'active' : ''} onClick={() => openSection('live')}><Radio size={18} /> Live Nail-Biters <span className="count">{nailbiterCount}</span></button>
         <div className="rail-note"><Sparkles size={17} /><p><strong>Rankings with a reason.</strong><br />Every score explains what makes a game worth your time.</p></div>
         <GrydlAd />
       </aside>
@@ -315,8 +324,8 @@ export default function Home() {
       <aside className="right-rail">
         <section className="side-card live-card">
           <div className="side-title"><span><Radio size={16} /> LIVE NAIL-BITERS</span><button onClick={() => openSection('live')}>See all</button></div>
-          {topLive ? <button className="live-game live-game-button" onClick={() => setSelectedGame(topLive)}><div className="live-status"><span>LIVE</span> {topLive.status}<b>LIVE RANK {topLive.liveRankScore}</b></div><div><strong>{topLive.away.name}</strong><b>{topLive.away.score}</b></div><div><strong>{topLive.home.name}</strong><b>{topLive.home.score}</b></div><div className="live-movement"><Flame size={13} /><span>{topLive.liveFactors?.join(' · ') || 'Currently the best live finish'}</span></div><p>Pregame watchability: {topLive.watchability} · Every active game is eligible</p></button> : <div className="no-live-side"><Radio size={17} /><strong>No games are live</strong><span>We&apos;ll rank every game once play begins.</span></div>}
-          <div className="all-eligible"><Sparkles size={13} /><span><strong>Every live game is eligible.</strong> Pregame quality never blocks a crazy finish.</span></div>
+          {topLive ? <button className="live-game live-game-button" onClick={() => setSelectedGame(topLive)}><div className="live-status"><span>{topLive.fire ? '🔥 FIRE' : topLive.nailbiter ? 'NAIL-BITER' : 'LIVE'}</span> {topLive.status}<b>LIVE RANK {topLive.rankingOrder}</b></div><div><strong>{topLive.away.name}</strong><b>{topLive.away.score}</b></div><div><strong>{topLive.home.name}</strong><b>{topLive.home.score}</b></div><div className="live-movement"><Flame size={13} /><span>{topLive.liveFactors?.join(' · ') || 'Currently the best live game'}</span></div><p>Pregame watchability: {topLive.pregameWatchability ?? topLive.watchability}</p></button> : <div className="no-live-side"><Radio size={17} /><strong>No games are live</strong><span>We&apos;ll rank every game once play begins.</span></div>}
+          <div className="all-eligible"><Sparkles size={13} /><span><strong>🔥 requires both quality and drama.</strong> Final 7:00 or overtime, margin ≤5, and both teams AP 25/KenPom 50/NET 50.</span></div>
         </section>
         <section className="side-card"><div className="side-title"><span><Users size={16} /> BEST CROWDS</span><button onClick={() => openSection('crowds')}>See all</button></div>{[...scheduleGames].sort((a, b) => b.crowd - a.crowd).slice(0,3).map((g, i) => <button className="crowd-row" key={g.id} onClick={() => setSelectedGame(g)}><span>{i + 1}</span><div><strong>{g.home.name}</strong><small>vs {g.away.name}</small></div><b>{g.crowd}</b></button>)}</section>
         <AdSlot placement="sidebar" />
