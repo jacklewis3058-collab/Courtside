@@ -65,7 +65,7 @@ export function normalizeTeamName(name: string) {
   return aliases[normalized] ?? normalized;
 }
 
-function rankStrength(rank?: number) {
+export function rankStrength(rank?: number) {
   if (rank === undefined) return undefined;
   if (rank <= 25) return 1;
   if (rank <= 50) return 0.92;

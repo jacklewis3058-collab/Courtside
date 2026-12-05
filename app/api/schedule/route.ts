@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loadEspnProbability } from '@/lib/espn-probability';
 import { netReleaseIsCurrent } from '@/lib/net-freshness';
-import { matchupQualityGuardrail, matchupQualityIndex, matchupRatingCloseness, normalizeTeamName, ratingLabel, type TeamRating } from '@/lib/team-quality';
+import { matchupQualityGuardrail, matchupQualityIndex, matchupRatingCloseness, normalizeTeamName, rankStrength, ratingLabel, type TeamRating } from '@/lib/team-quality';
 
 const NCAA_DATA = 'https://ncaa-api.henrygd.me/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings';
 const KENPOM_API = 'https://kenpom.com/api.php';
@@ -11,6 +11,10 @@ const NAILBITER_MARGIN = 5;
 const AP_QUALITY_MAX_RANK = 25;
 const KENPOM_QUALITY_MAX_RANK = 50;
 const NET_QUALITY_MAX_RANK = 50;
+const SIMILAR_GAME_SCORE_WINDOW = 8;
+const BETTER_LIVE_GAME_ADVANTAGE = 6;
+const MAX_LIVE_DEMOTION_WITHOUT_BETTER_GAME = 3;
+const MAX_LIVE_DEMOTION_WITH_BETTER_GAME = 8;
 
 // Netlify functions can remain warm between requests, but clients also send the
 // fire history they have observed so a completed fire game is not forgotten
@@ -624,6 +628,55 @@ export async function GET(request: NextRequest) {
         state === 'in' && !hasConfirmedLiveData ? 'confirmed_live_clock_or_margin' : null,
       ].filter(Boolean);
 
+      const pairedRankScore = (homeValue?: number, awayValue?: number) =>
+        homeValue !== undefined && awayValue !== undefined
+          ? Math.round(((rankStrength(homeValue) ?? 0) + (rankStrength(awayValue) ?? 0)) * 50)
+          : null;
+      const factorBreakdown = [
+        {
+          id: 'ap_rank',
+          label: 'AP Ranking',
+          score: pairedRankScore(homeRank, awayRank),
+          max: 100,
+          detail: `${away.team.shortDisplayName}: ${awayRank ? `#${awayRank}` : 'unranked'} · ${home.team.shortDisplayName}: ${homeRank ? `#${homeRank}` : 'unranked'}`,
+        },
+        {
+          id: 'kenpom_rank',
+          label: 'KenPom Ranking',
+          score: pairedRankScore(homeRating.kenPomRank, awayRating.kenPomRank),
+          max: 100,
+          detail: `${away.team.shortDisplayName}: ${awayRating.kenPomRank ? `#${awayRating.kenPomRank}` : 'unavailable'} · ${home.team.shortDisplayName}: ${homeRating.kenPomRank ? `#${homeRating.kenPomRank}` : 'unavailable'}`,
+        },
+        {
+          id: 'net_rank',
+          label: 'NET Ranking',
+          score: pairedRankScore(homeRating.netRank, awayRating.netRank),
+          max: 100,
+          detail: `${away.team.shortDisplayName}: ${awayRating.netRank ? `#${awayRating.netRank}` : 'unavailable'} · ${home.team.shortDisplayName}: ${homeRating.netRank ? `#${homeRating.netRank}` : 'unavailable'}`,
+        },
+        {
+          id: 'recent_form',
+          label: 'Recent Form',
+          score: null,
+          max: 100,
+          detail: 'Last-five form is unavailable; season records are not substituted.',
+        },
+        {
+          id: 'vegas_spread',
+          label: 'Vegas Odds',
+          score: spreadCloseness !== undefined ? Math.round(spreadCloseness * 100) : null,
+          max: 100,
+          detail: spread !== undefined ? `${spread}-point projected margin` : 'Projected spread unavailable',
+        },
+        {
+          id: 'espn_win_probability',
+          label: 'ESPN Win Probability',
+          score: null,
+          max: 100,
+          detail: 'Pregame probability unavailable in the daily feed; live probability is shown separately.',
+        },
+      ];
+
       return {
         id: eventId,
         date: event.date,
@@ -666,6 +719,22 @@ export async function GET(request: NextRequest) {
         ].filter(Boolean),
         rankingReasons,
         missingFields,
+        watchabilityBreakdown: {
+          factors: factorBreakdown,
+          baseScore: pregameWatchability,
+          rivalryBonus: isRivalry ? RIVALRY_BONUS_POINTS : null,
+          live: state === 'in' ? {
+            margin,
+            clock: event.status?.type?.shortDetail || event.status?.type?.detail || '',
+            period,
+            nailbiter,
+            fire,
+            currentRank: null,
+            assessment: liveFactors[0] ?? 'Live game in progress',
+          } : null,
+          final: state === 'post' ? { wasFireGame, baseRank: null, currentRank: null, reason: null } : null,
+          missingFields,
+        },
         algorithmInputs: {
           away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, recentForm: null },
           home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, recentForm: null },
@@ -681,6 +750,42 @@ export async function GET(request: NextRequest) {
         breakdown: { competitiveness: Math.round(competitiveness), crowd: Math.round(crowdContribution), matchupQuality: Math.round(matchupQuality), rivalry: rivalryScore, nationalSignificance },
       };
     }))).filter(Boolean);
+
+    // Live drama may refine a game's score, but a strong matchup should not
+    // collapse simply because it becomes a blowout. It can fall materially
+    // only when another live game with a comparable pregame score is actually
+    // delivering a clearly better contest.
+    for (const game of games as any[]) {
+      if (game.state !== 'in' || game.liveExcitement === undefined) continue;
+      const betterComparableGame = (games as any[]).find((candidate) =>
+        candidate.id !== game.id
+        && candidate.state === 'in'
+        && candidate.liveExcitement !== undefined
+        && Math.abs(candidate.pregameWatchability - game.pregameWatchability) <= SIMILAR_GAME_SCORE_WINDOW
+        && candidate.liveExcitement >= game.liveExcitement + BETTER_LIVE_GAME_ADVANTAGE,
+      );
+      const allowedDemotion = betterComparableGame
+        ? MAX_LIVE_DEMOTION_WITH_BETTER_GAME
+        : MAX_LIVE_DEMOTION_WITHOUT_BETTER_GAME;
+      const protectedFloor = Math.max(0, game.pregameWatchability - allowedDemotion);
+      const originalLiveScore = game.watchability;
+      game.watchability = Math.max(game.watchability, protectedFloor);
+      game.liveRankScore = game.fire ? 100 : game.watchability;
+      const retentionReason = betterComparableGame
+        ? `${betterComparableGame.away.name}–${betterComparableGame.home.name} is a similarly rated live game performing better; demotion is capped at ${allowedDemotion} points`
+        : `no similarly rated live game is performing better; demotion is capped at ${allowedDemotion} points`;
+      game.liveFactors = [...(game.liveFactors ?? []), retentionReason];
+      game.rankingReasons = [...(game.rankingReasons ?? []), retentionReason];
+      game.algorithmInputs = {
+        ...game.algorithmInputs,
+        unprotectedLiveScore: originalLiveScore,
+        protectedLiveFloor: protectedFloor,
+        comparableBetterGameId: betterComparableGame?.id ?? null,
+      };
+      if (game.watchabilityBreakdown?.live) {
+        game.watchabilityBreakdown.live.retentionReason = retentionReason;
+      }
+    }
 
     const baseOrder = [...games].sort((a: any, b: any) =>
       b.watchability - a.watchability
@@ -748,6 +853,17 @@ export async function GET(request: NextRequest) {
 
     finalOrder.forEach((game: any, index: number) => {
       game.rankingOrder = index + 1;
+      if (game.watchabilityBreakdown?.live) {
+        game.watchabilityBreakdown.live.currentRank = index + 1;
+        game.watchabilityBreakdown.live.baseRank = game.baseRank;
+      }
+      if (game.watchabilityBreakdown?.final) {
+        game.watchabilityBreakdown.final.baseRank = game.baseRank;
+        game.watchabilityBreakdown.final.currentRank = index + 1;
+        game.watchabilityBreakdown.final.reason = game.wasFireGame
+          ? 'Completed fire-game placement follows the retained-fire rule.'
+          : 'Final placement follows the normal base ranking.';
+      }
       if (game.fire) {
         game.rankingReasons = [...game.rankingReasons, `🔥 temporary #${index + 1}: high-quality nail-biter override`];
       } else if (game.state === 'post' && game.wasFireGame) {
@@ -762,11 +878,17 @@ export async function GET(request: NextRequest) {
       sourceUrl: 'https://www.espn.com/mens-college-basketball/schedule',
       ratingSources: { net: netRatings.size > 0, kenPom: kenPomRatings.size > 0, earlySeasonModel: usingEarlySeasonModel },
       algorithm: {
-        version: 'strict-live-quality-gate-2026-12-05',
+        version: 'watchability-breakdown-retention-2026-12-05',
         rivalryBonusPoints: RIVALRY_BONUS_POINTS,
         nailbiterWindowSeconds: NAILBITER_WINDOW_SECONDS,
         nailbiterMargin: NAILBITER_MARGIN,
         highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK },
+        liveRetention: {
+          similarGameScoreWindow: SIMILAR_GAME_SCORE_WINDOW,
+          betterLiveGameAdvantage: BETTER_LIVE_GAME_ADVANTAGE,
+          maxDemotionWithoutBetterGame: MAX_LIVE_DEMOTION_WITHOUT_BETTER_GAME,
+          maxDemotionWithBetterGame: MAX_LIVE_DEMOTION_WITH_BETTER_GAME,
+        },
       },
     });
   } catch (error) {

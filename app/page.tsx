@@ -18,6 +18,14 @@ type Game = {
   nailbiter?: boolean; highQuality?: boolean; fire?: boolean; wasFireGame?: boolean; baseRank?: number; missingFields?: string[];
   espnWinProbability?: { away: number; home: number; asOf?: string };
   breakdown?: { competitiveness: number; crowd: number; matchupQuality: number; rivalry: number; nationalSignificance: number };
+  watchabilityBreakdown?: {
+    factors: Array<{ id: string; label: string; score: number | null; max: number; detail: string }>;
+    baseScore: number;
+    rivalryBonus: number | null;
+    live?: { margin: number; clock: string; period: number; nailbiter: boolean; fire: boolean; currentRank: number | null; baseRank?: number; assessment: string; retentionReason?: string } | null;
+    final?: { wasFireGame: boolean; baseRank: number | null; currentRank: number | null; reason: string | null } | null;
+    missingFields: string[];
+  };
   crowdConfidence?: 'High' | 'Medium' | 'Low'; crowdFactors?: string[]; projectedOccupancy?: number;
   rankingOrder?: number;
 };
@@ -148,14 +156,14 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     return () => controller.abort();
   }, [game, open, date]);
   if (!game) return null;
-  const breakdown = game.breakdown ?? { competitiveness: 0, crowd: Math.round(game.crowd * .08), matchupQuality: 0, rivalry: 0, nationalSignificance: 0 };
-  const breakdownRows: Array<[string, number, number]> = [
-    ['Matchup quality', breakdown.matchupQuality, 50],
-    ['Competitiveness', breakdown.competitiveness, 22],
-    ['Crowd atmosphere', breakdown.crowd, 8],
-    ['National significance', breakdown.nationalSignificance, 5],
+  const legacyBreakdown = game.breakdown ?? { competitiveness: 0, crowd: Math.round(game.crowd * .08), matchupQuality: 0, rivalry: 0, nationalSignificance: 0 };
+  const factorRows = game.watchabilityBreakdown?.factors ?? [
+    { id: 'matchup', label: 'Matchup quality', score: legacyBreakdown.matchupQuality, max: 50, detail: 'Combined team-quality model' },
+    { id: 'competitive', label: 'Competitiveness', score: legacyBreakdown.competitiveness, max: 22, detail: 'Pregame competitiveness model' },
+    { id: 'crowd', label: 'Crowd atmosphere', score: legacyBreakdown.crowd, max: 8, detail: 'Projected atmosphere contribution' },
+    { id: 'national', label: 'National significance', score: legacyBreakdown.nationalSignificance, max: 5, detail: 'National significance contribution' },
   ];
-  if (breakdown.rivalry > 0) breakdownRows.splice(2, 0, ['Verified rivalry', breakdown.rivalry, 5]);
+  const modelBreakdown = game.watchabilityBreakdown;
   const displayedEspnProbability: ProbabilityResult | undefined = game.state === 'in' && game.espnWinProbability
     ? {
         provider: 'ESPN',
@@ -180,8 +188,15 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     </div>
     <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} occupancy={game.projectedOccupancy} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
     <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul>{game.missingFields?.length ? <p className="market-disclaimer">Missing model inputs are kept null: {game.missingFields.join(', ')}.</p> : null}</section>
-    <section className="detail-section"><div className="detail-section-title"><h3>{game.state === 'in' ? 'Pregame watchability breakdown' : 'Watchability breakdown'}</h3><span>{game.state === 'in' ? `${game.pregameWatchability ?? game.watchability} pregame · ${game.watchability} live` : `${game.watchability}/100`}</span></div><div className="breakdown-grid">
-      {breakdownRows.map(([label, value, max]) => <div key={label}><span>{label}</span><b>{value}/{max}</b><i><em style={{ width: `${Math.min(100, (value / max) * 100)}%` }} /></i></div>)}
+    <section className="detail-section"><div className="detail-section-title"><h3>Watchability breakdown</h3><span>{modelBreakdown ? `${modelBreakdown.baseScore}/100 base score` : `${game.watchability}/100`}</span></div><div className="breakdown-grid">
+      {factorRows.map((factor) => <div key={factor.id}><span>{factor.label}<small>{factor.detail}</small></span><b>{factor.score === null ? 'Unavailable' : `${factor.score}/${factor.max}`}</b><i><em style={{ width: factor.score === null ? '0%' : `${Math.min(100, (factor.score / factor.max) * 100)}%` }} /></i></div>)}
+      {modelBreakdown?.rivalryBonus ? <div className="breakdown-special"><span>Rivalry Bonus<small>Verified rivalry only</small></span><b>+{modelBreakdown.rivalryBonus}</b><i><em style={{ width: `${modelBreakdown.rivalryBonus * 20}%` }} /></i></div> : null}
+      {modelBreakdown?.live ? <div className="breakdown-special"><span>Live Competitiveness<small>{modelBreakdown.live.clock} · {modelBreakdown.live.assessment}</small></span><b>{modelBreakdown.live.margin}-pt margin</b><i><em style={{ width: `${Math.max(8, 100 - modelBreakdown.live.margin * 8)}%` }} /></i></div> : null}
+      {modelBreakdown?.live?.nailbiter ? <div className="breakdown-special"><span>Nail-biter<small>Final seven minutes or overtime</small></span><b>Active</b><i><em style={{ width: '100%' }} /></i></div> : null}
+      {modelBreakdown?.live?.fire ? <div className="breakdown-special"><span>Live Ranking Override<small>High-quality nail-biter · base score is unchanged</small></span><b>🔥 #{modelBreakdown.live.currentRank}</b><i><em style={{ width: '100%' }} /></i></div> : null}
+      {modelBreakdown?.final ? <div className="breakdown-special"><span>Final Ranking<small>{modelBreakdown.final.reason}</small></span><b>#{modelBreakdown.final.currentRank}</b><i><em style={{ width: `${Math.max(5, 100 - ((modelBreakdown.final.currentRank ?? 1) - 1) * 5)}%` }} /></i></div> : null}
+      {modelBreakdown ? <div className="breakdown-total"><span>Watchability Score<small>Base score{modelBreakdown.rivalryBonus ? ' including the verified rivalry bonus' : ''}</small></span><b>{modelBreakdown.baseScore}/100</b><i><em style={{ width: `${modelBreakdown.baseScore}%` }} /></i></div> : null}
+      {modelBreakdown?.missingFields.length ? <div className="breakdown-missing"><span>Missing data<small>{modelBreakdown.missingFields.join(' · ')}</small></span><b>Unavailable</b><i /></div> : null}
     </div></section>
     <AdSlot placement="gameDetail" />
     <section className="detail-section market-section"><div className="detail-section-title"><div><h3>Win probabilities</h3><p>{game.state === 'in' ? 'ESPN live win probability, refreshed with the score feed.' : 'ESPN\'s matchup projection alongside a verified Kalshi game market.'}</p></div></div><div className="market-grid"><ProbabilityCard result={displayedEspnProbability} teams={[game.away, game.home]} /><ProbabilityCard result={markets?.kalshi} teams={[game.away, game.home]} /></div><p className="market-disclaimer">{markets?.disclaimer ?? 'ESPN projections and market prices can change. Kalshi data is informational, not betting or financial advice.'}</p></section>
