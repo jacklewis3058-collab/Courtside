@@ -478,7 +478,22 @@ export async function GET(request: NextRequest) {
             + (clockSeconds <= 120 && margin <= 6 ? 8 : 0)
             + (clockSeconds <= 30 && margin <= 3 ? 8 : 0)
           : 0;
-      const liveQualityCeiling = highQuality ? 99 : Math.min(90, scoreCeiling + 16);
+      // Closeness describes drama, not basketball quality. A close game between
+      // two weak teams can still appear as a nail-biter, but it must not inherit
+      // an elite Watchability score merely because the margin is small. The
+      // matchup-quality tier therefore places a hard ceiling on both live and
+      // final scores. Rivalries are added afterward as the one allowed bonus.
+      const liveQualityCeiling = lowerDivisionOpponent
+        ? 48
+        : highQuality
+          ? 99
+          : qualityRatio >= 0.75
+            ? 86
+            : qualityRatio >= 0.65
+              ? 76
+              : qualityRatio >= 0.55
+                ? 66
+                : 58;
       const liveExcitementWithoutRivalry = state === 'in'
         ? Math.round(clamp(12 + liveCloseness + liveProgress + lateDrama + qualityRatio * 12, 30, liveQualityCeiling))
         : undefined;
@@ -515,7 +530,7 @@ export async function GET(request: NextRequest) {
         : 0;
       const finalCloseness = clamp(32 - margin * 2, 0, 32);
       const finalDrama = period >= 3 ? 18 : margin <= 3 ? 14 : margin <= 6 ? 9 : margin <= 10 ? 4 : 0;
-      const finalQualityCeiling = highQuality ? 99 : Math.min(90, scoreCeiling + 16);
+      const finalQualityCeiling = liveQualityCeiling;
       const finalExcitementWithoutRivalry = state === 'post'
         ? Math.round(clamp(20 + finalCloseness + finalDrama + qualityRatio * 30 + upsetBonus, 25, finalQualityCeiling))
         : undefined;
@@ -566,7 +581,7 @@ export async function GET(request: NextRequest) {
         fire ? '🔥 high-quality nail-biter' : nailbiter ? 'nail-biter: five points or fewer in the final seven minutes' : null,
         margin <= 3 ? 'one-possession game' : margin <= 8 ? 'close game' : null,
         period >= 3 ? 'overtime' : period === 2 && clockSeconds <= 300 ? 'late second half' : period === 2 ? 'second half' : 'first half',
-        highQuality ? 'both teams meet the AP/KenPom/NET quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : null,
+        highQuality ? 'both teams meet the AP/KenPom/NET quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : 'close game, but limited team quality',
         isRivalry ? `verified rivalry: +${RIVALRY_BONUS_POINTS}` : null,
         `${Math.round(liveWeight * 100)}% live-game weighting`,
       ].filter(Boolean) : [];
@@ -592,6 +607,7 @@ export async function GET(request: NextRequest) {
         `${homeRecord} vs ${awayRecord} records`,
         lowerDivisionOpponent ? 'lower-division opponent limits the pregame ceiling' : null,
         qualityGuardrail.limited ? `team quality limits this game's pregame ceiling to ${scoreCeiling}` : null,
+        state !== 'pre' && !highQuality ? `team quality limits live and final Watchability to ${liveQualityCeiling}${isRivalry ? ` before the ${RIVALRY_BONUS_POINTS}-point rivalry boost` : ''}` : null,
         provenQualityMatchup ? 'two proven quality programs' : null,
         rivalryScore ? `verified rivalry adds ${RIVALRY_BONUS_POINTS} points once` : null,
       ].filter(Boolean);
@@ -660,6 +676,7 @@ export async function GET(request: NextRequest) {
           gameStatus: state === 'pre' ? 'pregame' : state === 'in' ? 'live' : 'final',
           period,
           isRivalry,
+          liveQualityCeiling,
         },
         breakdown: { competitiveness: Math.round(competitiveness), crowd: Math.round(crowdContribution), matchupQuality: Math.round(matchupQuality), rivalry: rivalryScore, nationalSignificance },
       };
@@ -745,7 +762,7 @@ export async function GET(request: NextRequest) {
       sourceUrl: 'https://www.espn.com/mens-college-basketball/schedule',
       ratingSources: { net: netRatings.size > 0, kenPom: kenPomRatings.size > 0, earlySeasonModel: usingEarlySeasonModel },
       algorithm: {
-        version: 'rivalry-fire-2026-12-05',
+        version: 'strict-live-quality-gate-2026-12-05',
         rivalryBonusPoints: RIVALRY_BONUS_POINTS,
         nailbiterWindowSeconds: NAILBITER_WINDOW_SECONDS,
         nailbiterMargin: NAILBITER_MARGIN,
