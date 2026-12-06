@@ -181,18 +181,26 @@ const rivalryTeamName = (name: string) => {
 const pairKey = (a: string, b: string) => [rivalryTeamName(a), rivalryTeamName(b)].sort().join('|');
 
 type AttendanceProfile = { average: number; peak: number; samples: number };
-type AttendanceCacheEntry = { expiresAt: number; profiles?: Map<string, AttendanceProfile>; pending?: Promise<Map<string, AttendanceProfile>> };
+type RecentFormProfile = { wins: number; games: number; summary: string; score: number };
+type HistoricalContext = {
+  attendance: Map<string, AttendanceProfile>;
+  recentForm: Map<string, RecentFormProfile>;
+  powerRank: Map<string, number>;
+  powerRating: Map<string, number>;
+};
+type AttendanceCacheEntry = { expiresAt: number; context?: HistoricalContext; pending?: Promise<HistoricalContext> };
 const attendanceCache = new Map<string, AttendanceCacheEntry>();
 
-async function loadRecentAttendance(date: string) {
+async function loadHistoricalContext(date: string) {
   const cached = attendanceCache.get(date);
-  if (cached?.profiles && cached.expiresAt > Date.now()) return cached.profiles;
+  if (cached?.context && cached.expiresAt > Date.now()) return cached.context;
   if (cached?.pending) return cached.pending;
 
   const pending = (async () => {
   const teamVenueSamples = new Map<string, number[]>();
+  const completedGames: Array<{ date: number; home: string; away: string; homeScore: number; awayScore: number; neutral: boolean }> = [];
   const selectedDate = new Date(`${date}T12:00:00Z`);
-  const dates = Array.from({ length: 7 }, (_, index) => {
+  const dates = Array.from({ length: 35 }, (_, index) => {
     const prior = new Date(selectedDate);
     prior.setUTCDate(prior.getUTCDate() - index - 1);
     return prior.toISOString().slice(0, 10).replaceAll('-', '');
@@ -208,9 +216,23 @@ async function loadRecentAttendance(date: string) {
       const payload: any = await response.json();
       for (const event of payload.events ?? []) {
         const competition = event.competitions?.[0];
-        const attendance = Number(competition?.attendance);
-        if (!competition || competition.neutralSite || event.status?.type?.state !== 'post' || !Number.isFinite(attendance) || attendance <= 0) continue;
+        if (!competition || event.status?.type?.state !== 'post') continue;
         const home = (competition.competitors ?? []).find((team: EspnCompetitor) => team.homeAway === 'home');
+        const away = (competition.competitors ?? []).find((team: EspnCompetitor) => team.homeAway === 'away');
+        const homeScore = Number(home?.score);
+        const awayScore = Number(away?.score);
+        if (home?.team?.shortDisplayName && away?.team?.shortDisplayName && Number.isFinite(homeScore) && Number.isFinite(awayScore)) {
+          completedGames.push({
+            date: new Date(event.date).getTime(),
+            home: normalizeTeamName(home.team.shortDisplayName),
+            away: normalizeTeamName(away.team.shortDisplayName),
+            homeScore,
+            awayScore,
+            neutral: Boolean(competition.neutralSite),
+          });
+        }
+        const attendance = Number(competition?.attendance);
+        if (competition.neutralSite || !Number.isFinite(attendance) || attendance <= 0) continue;
         const venue = String(competition.venue?.fullName ?? '').toLowerCase();
         if (!home?.team?.shortDisplayName || !venue) continue;
         const key = `${normalizeTeamName(home.team.shortDisplayName)}|${venue}`;
@@ -227,15 +249,47 @@ async function loadRecentAttendance(date: string) {
       samples: samples.length,
     });
   }
-  return profiles;
+
+  // This rolling rating supplies full-field team quality before NET appears.
+  // It rewards results against strong opponents and bounds margin influence.
+  const elo = new Map<string, number>();
+  const results = new Map<string, Array<{ date: number; won: boolean }>>();
+  for (const game of completedGames.sort((a, b) => a.date - b.date)) {
+    const homeElo = elo.get(game.home) ?? 1500;
+    const awayElo = elo.get(game.away) ?? 1500;
+    const homeAdvantage = game.neutral ? 0 : 55;
+    const expectedHome = 1 / (1 + 10 ** ((awayElo - (homeElo + homeAdvantage)) / 400));
+    const actualHome = game.homeScore > game.awayScore ? 1 : game.homeScore < game.awayScore ? 0 : 0.5;
+    const margin = Math.abs(game.homeScore - game.awayScore);
+    const marginMultiplier = Math.min(1.65, 1 + Math.log1p(margin) * 0.16);
+    const change = 22 * marginMultiplier * (actualHome - expectedHome);
+    elo.set(game.home, homeElo + change);
+    elo.set(game.away, awayElo - change);
+    results.set(game.home, [...(results.get(game.home) ?? []), { date: game.date, won: actualHome === 1 }]);
+    results.set(game.away, [...(results.get(game.away) ?? []), { date: game.date, won: actualHome === 0 }]);
+  }
+  const ordered = [...elo.entries()].sort((a, b) => b[1] - a[1]);
+  const powerRank = new Map(ordered.map(([team], index) => [team, index + 1]));
+  const recentForm = new Map<string, RecentFormProfile>();
+  for (const [team, teamResults] of results) {
+    const lastFive = [...teamResults].sort((a, b) => b.date - a.date).slice(0, 5);
+    const wins = lastFive.filter((result) => result.won).length;
+    recentForm.set(team, {
+      wins,
+      games: lastFive.length,
+      summary: `${wins}-${lastFive.length - wins} in last ${lastFive.length}`,
+      score: lastFive.length ? wins / lastFive.length : 0.5,
+    });
+  }
+  return { attendance: profiles, recentForm, powerRank, powerRating: elo };
   })();
 
   attendanceCache.set(date, { expiresAt: Date.now() + 21600000, pending });
   try {
-    const profiles = await pending;
-    attendanceCache.set(date, { expiresAt: Date.now() + 21600000, profiles });
+    const context = await pending;
+    attendanceCache.set(date, { expiresAt: Date.now() + 21600000, context });
     if (attendanceCache.size > 5) attendanceCache.delete(attendanceCache.keys().next().value!);
-    return profiles;
+    return context;
   } catch (error) {
     attendanceCache.delete(date);
     throw error;
@@ -314,7 +368,8 @@ export async function GET(request: NextRequest) {
     const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`ESPN returned ${response.status}`);
     const payload: any = await response.json();
-    const [netRatings, kenPomRatings, attendanceProfiles] = await Promise.all([loadNetRatings(date), loadKenPomRatings(date), loadRecentAttendance(date)]);
+    const [netRatings, kenPomRatings, historicalContext] = await Promise.all([loadNetRatings(date), loadKenPomRatings(date), loadHistoricalContext(date)]);
+    const attendanceProfiles = historicalContext.attendance;
     const usingEarlySeasonModel = netRatings.size === 0 && kenPomRatings.size === 0;
 
     const teamRating = (name: string): TeamRating => {
@@ -360,12 +415,24 @@ export async function GET(request: NextRequest) {
       const awayProgramQuality = programQuality[away.team.shortDisplayName.toLowerCase()] ?? 0.52;
       const homeRating = teamRating(home.team.shortDisplayName);
       const awayRating = teamRating(away.team.shortDisplayName);
+      const homeKey = normalizeTeamName(home.team.shortDisplayName);
+      const awayKey = normalizeTeamName(away.team.shortDisplayName);
+      const homeRecentForm = historicalContext.recentForm.get(homeKey);
+      const awayRecentForm = historicalContext.recentForm.get(awayKey);
+      const homePowerRank = historicalContext.powerRank.get(homeKey);
+      const awayPowerRank = historicalContext.powerRank.get(awayKey);
+      const homePowerStrength = rankStrength(homePowerRank);
+      const awayPowerStrength = rankStrength(awayPowerRank);
       const teamIsHighQuality = (apRank: number | undefined, rating: TeamRating) =>
         (apRank !== undefined && apRank <= AP_QUALITY_MAX_RANK)
         || (rating.kenPomRank !== undefined && rating.kenPomRank <= KENPOM_QUALITY_MAX_RANK)
         || (rating.netRank !== undefined && rating.netRank <= NET_QUALITY_MAX_RANK);
-      const highQuality = teamIsHighQuality(homeRank, homeRating) && teamIsHighQuality(awayRank, awayRating);
+      const highQuality = (teamIsHighQuality(homeRank, homeRating) || (homePowerRank !== undefined && homePowerRank <= 50))
+        && (teamIsHighQuality(awayRank, awayRating) || (awayPowerRank !== undefined && awayPowerRank <= 50));
       const averageRecordQuality = (homeWinPct + awayWinPct) / 2;
+      const recentFormQuality = homeRecentForm && awayRecentForm
+        ? (homeRecentForm.score + awayRecentForm.score) / 2
+        : averageRecordQuality;
       const averageProgramQuality = (homeProgramQuality + awayProgramQuality) / 2;
       const provenQualityMatchup = homeProgramQuality >= 0.7 && awayProgramQuality >= 0.7;
       const eventDate = new Date(event.date);
@@ -385,9 +452,21 @@ export async function GET(request: NextRequest) {
         const apStrength = clamp(1.02 - (apRank - 1) * 0.012, 0.73, 1);
         return apStrength * 0.75 + baseline * 0.25;
       };
-      const homeSeasonStrength = earlySeasonStrength(homeRank, homeProgramQuality, homeWinPct);
-      const awaySeasonStrength = earlySeasonStrength(awayRank, awayProgramQuality, awayWinPct);
-      const ratingCloseness = matchupRatingCloseness(homeRating, awayRating, homeRank, awayRank);
+      const homeBaselineStrength = earlySeasonStrength(homeRank, homeProgramQuality, homeWinPct);
+      const awayBaselineStrength = earlySeasonStrength(awayRank, awayProgramQuality, awayWinPct);
+      const homeSeasonStrength = homePowerStrength !== undefined
+        ? clamp(homePowerStrength * 0.62 + homeBaselineStrength * 0.28 + (homeRecentForm?.score ?? homeWinPct) * 0.1, 0.14, 1)
+        : homeBaselineStrength;
+      const awaySeasonStrength = awayPowerStrength !== undefined
+        ? clamp(awayPowerStrength * 0.62 + awayBaselineStrength * 0.28 + (awayRecentForm?.score ?? awayWinPct) * 0.1, 0.14, 1)
+        : awayBaselineStrength;
+      const publishedRatingCloseness = matchupRatingCloseness(homeRating, awayRating, homeRank, awayRank);
+      const powerCloseness = homePowerRank !== undefined && awayPowerRank !== undefined
+        ? clamp(1 - Math.abs(homePowerRank - awayPowerRank) / 90, 0.2, 1)
+        : undefined;
+      const ratingCloseness = publishedRatingCloseness !== undefined && powerCloseness !== undefined
+        ? publishedRatingCloseness * 0.65 + powerCloseness * 0.35
+        : publishedRatingCloseness ?? powerCloseness;
       const spreadCloseness = spread !== undefined ? clamp(1 - spread / 20, 0.12, 1) : undefined;
       const recordCloseness = !homeRecordKnown || !awayRecordKnown
         ? 0.28
@@ -404,11 +483,21 @@ export async function GET(request: NextRequest) {
         usingEarlySeasonModel ? homeSeasonStrength : clamp(homeProgramQuality * 0.7 + homeWinPct * 0.3, 0.15, 0.9),
         usingEarlySeasonModel ? awaySeasonStrength : clamp(awayProgramQuality * 0.7 + awayWinPct * 0.3, 0.15, 0.9),
       );
-      const matchupQuality = 50 * clamp(qualityIndex * 0.9 + averageRecordQuality * 0.1, 0, 1);
+      const matchupQuality = 50 * clamp(qualityIndex * 0.84 + recentFormQuality * 0.1 + averageRecordQuality * 0.06, 0, 1);
       const weakerEarlyStrength = Math.min(homeSeasonStrength, awaySeasonStrength);
       const strongerEarlyStrength = Math.max(homeSeasonStrength, awaySeasonStrength);
+      const weakerPowerRank = homePowerRank !== undefined && awayPowerRank !== undefined ? Math.max(homePowerRank, awayPowerRank) : undefined;
+      const strongerPowerRank = homePowerRank !== undefined && awayPowerRank !== undefined ? Math.min(homePowerRank, awayPowerRank) : undefined;
       const earlySeasonGuardrail = bothRanked
         ? { adjustment: 7, ceiling: 98, label: 'two current AP Top 25 teams', limited: false }
+        : weakerPowerRank !== undefined && weakerPowerRank <= 50
+          ? { adjustment: 6, ceiling: 97, label: 'two top-50 Courtside power teams', limited: false }
+        : weakerPowerRank !== undefined && weakerPowerRank <= 100 && (strongerPowerRank ?? 999) <= 50
+          ? { adjustment: 4, ceiling: 93, label: 'top-50 team against a top-100 opponent', limited: false }
+        : weakerPowerRank !== undefined && weakerPowerRank <= 100
+          ? { adjustment: 1, ceiling: 85, label: 'two top-100 Courtside power teams', limited: false }
+        : weakerPowerRank !== undefined && weakerPowerRank > 150 && (strongerPowerRank ?? 999) > 150
+          ? { adjustment: -12, ceiling: 54, label: 'both teams are outside the current top 150', limited: true }
         : oneRanked && weakerEarlyStrength >= 0.68
           ? { adjustment: 3, ceiling: 92, label: 'current Top 25 team against a strong opponent', limited: false }
           : weakerEarlyStrength >= 0.72
@@ -604,7 +693,9 @@ export async function GET(request: NextRequest) {
       const rankingReasons = [
         `${away.team.shortDisplayName}: ${awayRank ? `AP #${awayRank}` : usingEarlySeasonModel ? `unranked in AP · ${awayRecord}` : ratingLabel(awayRating)}`,
         `${home.team.shortDisplayName}: ${homeRank ? `AP #${homeRank}` : usingEarlySeasonModel ? `unranked in AP · ${homeRecord}` : ratingLabel(homeRating)}`,
-        usingEarlySeasonModel ? 'early-season model: AP poll, records, betting line, and program strength' : null,
+        homePowerRank && awayPowerRank ? `Courtside power: #${awayPowerRank} vs #${homePowerRank}, calculated from current-season results and opponent quality` : null,
+        homeRecentForm && awayRecentForm ? `recent form: ${away.team.shortDisplayName} ${awayRecentForm.summary}; ${home.team.shortDisplayName} ${homeRecentForm.summary}` : null,
+        usingEarlySeasonModel ? 'early-season model: current results, opponent quality, AP poll, recent form, and betting line' : null,
         qualityGuardrail.label,
         ratingCloseness !== undefined && ratingCloseness >= 0.8 ? 'closely matched team ratings' : null,
         spread !== undefined && spread <= 6 ? `${spread}-point betting line` : `${Math.round(competitiveness)} of 22 competitiveness points`,
@@ -621,8 +712,8 @@ export async function GET(request: NextRequest) {
         homeRating.kenPomRank === undefined ? 'home.kenpom_rank' : null,
         awayRating.netRank === undefined ? 'away.net_rank' : null,
         homeRating.netRank === undefined ? 'home.net_rank' : null,
-        'away.recent_form',
-        'home.recent_form',
+        !awayRecentForm ? 'away.recent_form' : null,
+        !homeRecentForm ? 'home.recent_form' : null,
         spread === undefined ? 'vegas_spread' : null,
         (state === 'pre' || state === 'in') && !espnWinProbability ? 'espn_win_probability' : null,
         state === 'in' && !hasConfirmedLiveData ? 'confirmed_live_clock_or_margin' : null,
@@ -639,6 +730,7 @@ export async function GET(request: NextRequest) {
           score: pairedRankScore(homeRank, awayRank),
           max: 100,
           detail: `${away.team.shortDisplayName}: ${awayRank ? `#${awayRank}` : 'unranked'} · ${home.team.shortDisplayName}: ${homeRank ? `#${homeRank}` : 'unranked'}`,
+          availabilityLabel: homeRank && awayRank ? undefined : 'Unranked',
         },
         {
           id: 'kenpom_rank',
@@ -646,6 +738,7 @@ export async function GET(request: NextRequest) {
           score: pairedRankScore(homeRating.kenPomRank, awayRating.kenPomRank),
           max: 100,
           detail: `${away.team.shortDisplayName}: ${awayRating.kenPomRank ? `#${awayRating.kenPomRank}` : 'unavailable'} · ${home.team.shortDisplayName}: ${homeRating.kenPomRank ? `#${homeRating.kenPomRank}` : 'unavailable'}`,
+          availabilityLabel: kenPomRatings.size ? 'Team not matched' : 'API key required',
         },
         {
           id: 'net_rank',
@@ -653,13 +746,27 @@ export async function GET(request: NextRequest) {
           score: pairedRankScore(homeRating.netRank, awayRating.netRank),
           max: 100,
           detail: `${away.team.shortDisplayName}: ${awayRating.netRank ? `#${awayRating.netRank}` : 'unavailable'} · ${home.team.shortDisplayName}: ${homeRating.netRank ? `#${homeRating.netRank}` : 'unavailable'}`,
+          availabilityLabel: netRatings.size ? 'Team not matched' : 'Not released yet',
+        },
+        {
+          id: 'courtside_power',
+          label: 'Courtside Power',
+          score: pairedRankScore(homePowerRank, awayPowerRank),
+          max: 100,
+          detail: homePowerRank && awayPowerRank
+            ? `${away.team.shortDisplayName}: #${awayPowerRank} · ${home.team.shortDisplayName}: #${homePowerRank} · current results, opponents, location, and margin`
+            : 'More completed Division I results are needed.',
+          availabilityLabel: 'Insufficient games',
         },
         {
           id: 'recent_form',
           label: 'Recent Form',
-          score: null,
+          score: homeRecentForm && awayRecentForm ? Math.round(recentFormQuality * 100) : null,
           max: 100,
-          detail: 'Last-five form is unavailable; season records are not substituted.',
+          detail: homeRecentForm && awayRecentForm
+            ? `${away.team.shortDisplayName}: ${awayRecentForm.summary} · ${home.team.shortDisplayName}: ${homeRecentForm.summary}`
+            : 'A last-five sample is not available for both teams yet.',
+          availabilityLabel: 'Insufficient games',
         },
         {
           id: 'vegas_spread',
@@ -667,13 +774,15 @@ export async function GET(request: NextRequest) {
           score: spreadCloseness !== undefined ? Math.round(spreadCloseness * 100) : null,
           max: 100,
           detail: spread !== undefined ? `${spread}-point projected margin` : 'Projected spread unavailable',
+          availabilityLabel: 'No market offered',
         },
         {
           id: 'espn_win_probability',
           label: 'ESPN Win Probability',
           score: null,
           max: 100,
-          detail: 'Pregame probability unavailable in the daily feed; live probability is shown separately.',
+          detail: 'Loaded directly from ESPN when this game is opened.',
+          availabilityLabel: 'Open game to load',
         },
       ];
 
@@ -736,8 +845,8 @@ export async function GET(request: NextRequest) {
           missingFields,
         },
         algorithmInputs: {
-          away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, recentForm: null },
-          home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, recentForm: null },
+          away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, courtsidePowerRank: awayPowerRank ?? null, recentForm: awayRecentForm ?? null },
+          home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, courtsidePowerRank: homePowerRank ?? null, recentForm: homeRecentForm ?? null },
           vegasSpread: spread ?? null,
           espnWinProbability: espnWinProbability ?? null,
           liveMargin: state === 'in' ? margin : null,
@@ -876,13 +985,19 @@ export async function GET(request: NextRequest) {
       games: finalOrder,
       source: 'ESPN schedule reference',
       sourceUrl: 'https://www.espn.com/mens-college-basketball/schedule',
-      ratingSources: { net: netRatings.size > 0, kenPom: kenPomRatings.size > 0, earlySeasonModel: usingEarlySeasonModel },
+      ratingSources: {
+        net: netRatings.size > 0,
+        kenPom: kenPomRatings.size > 0,
+        courtsidePower: historicalContext.powerRank.size > 0,
+        recentForm: historicalContext.recentForm.size > 0,
+        earlySeasonModel: usingEarlySeasonModel,
+      },
       algorithm: {
-        version: 'watchability-breakdown-retention-2026-12-05',
+        version: 'current-results-opponent-quality-2026-12-05',
         rivalryBonusPoints: RIVALRY_BONUS_POINTS,
         nailbiterWindowSeconds: NAILBITER_WINDOW_SECONDS,
         nailbiterMargin: NAILBITER_MARGIN,
-        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK },
+        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK, courtsidePower: 50 },
         liveRetention: {
           similarGameScoreWindow: SIMILAR_GAME_SCORE_WINDOW,
           betterLiveGameAdvantage: BETTER_LIVE_GAME_ADVANTAGE,

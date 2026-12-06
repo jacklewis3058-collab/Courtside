@@ -19,7 +19,7 @@ type Game = {
   espnWinProbability?: { away: number; home: number; asOf?: string };
   breakdown?: { competitiveness: number; crowd: number; matchupQuality: number; rivalry: number; nationalSignificance: number };
   watchabilityBreakdown?: {
-    factors: Array<{ id: string; label: string; score: number | null; max: number; detail: string }>;
+    factors: Array<{ id: string; label: string; score: number | null; max: number; detail: string; availabilityLabel?: string }>;
     baseScore: number;
     rivalryBonus: number | null;
     live?: { margin: number; clock: string; period: number; nailbiter: boolean; fire: boolean; currentRank: number | null; baseRank?: number; assessment: string; retentionReason?: string } | null;
@@ -30,7 +30,7 @@ type Game = {
   rankingOrder?: number;
 };
 
-type ProbabilityResult = { provider: string; available: boolean; outcomes?: Array<{ teamId?: string; team: string; probability: number }>; marketTitle?: string; marketUrl?: string; asOf?: string; reason?: string };
+type ProbabilityResult = { provider: string; available: boolean; outcomes?: Array<{ teamId?: string; team: string; probability: number }>; marketTitle?: string; marketUrl?: string; asOf?: string; reason?: string; state?: string };
 type MarketsResponse = { kalshi: ProbabilityResult; disclaimer: string };
 type NetRanking = { rank: number; school: string; record: string; conference: string; previous: string; quad1: string; quad2: string; quad3: string; quad4: string };
 type RankingsResponse = { title: string; available?: boolean; updated: string; sourceUpdated?: string; checkedAt: string; sourceUrl: string; rankings: NetRanking[] };
@@ -157,12 +157,22 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
   }, [game, open, date]);
   if (!game) return null;
   const legacyBreakdown = game.breakdown ?? { competitiveness: 0, crowd: Math.round(game.crowd * .08), matchupQuality: 0, rivalry: 0, nationalSignificance: 0 };
-  const factorRows = game.watchabilityBreakdown?.factors ?? [
+  const baseFactorRows = game.watchabilityBreakdown?.factors ?? [
     { id: 'matchup', label: 'Matchup quality', score: legacyBreakdown.matchupQuality, max: 50, detail: 'Combined team-quality model' },
     { id: 'competitive', label: 'Competitiveness', score: legacyBreakdown.competitiveness, max: 22, detail: 'Pregame competitiveness model' },
     { id: 'crowd', label: 'Crowd atmosphere', score: legacyBreakdown.crowd, max: 8, detail: 'Projected atmosphere contribution' },
     { id: 'national', label: 'National significance', score: legacyBreakdown.nationalSignificance, max: 5, detail: 'National significance contribution' },
   ];
+  const factorRows = baseFactorRows.map((factor) => {
+    if (factor.id !== 'espn_win_probability' || !espnProbability?.available || espnProbability.state === 'in' || (espnProbability.outcomes?.length ?? 0) < 2) return factor;
+    const [first, second] = espnProbability.outcomes!;
+    return {
+      ...factor,
+      score: Math.round(100 - Math.abs(first.probability - second.probability)),
+      detail: `${first.team}: ${first.probability}% · ${second.team}: ${second.probability}% · ESPN Matchup Predictor`,
+      availabilityLabel: undefined,
+    };
+  });
   const modelBreakdown = game.watchabilityBreakdown;
   const displayedEspnProbability: ProbabilityResult | undefined = game.state === 'in' && game.espnWinProbability
     ? {
@@ -189,7 +199,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     <div className="detail-score-grid"><div><ScoreRing value={game.watchability} label="Watchability" /></div><div className="detail-crowd"><CrowdMeter value={game.crowd} confidence={game.crowdConfidence} occupancy={game.projectedOccupancy} />{game.crowdFactors?.length ? <small>{game.crowdFactors.join(' · ')}</small> : null}</div>{game.liveExcitement !== undefined && <div className="live-detail-score"><strong>{game.liveExcitement}</strong><span>Live excitement</span></div>}</div>
     <section className="detail-section"><div className="detail-section-title"><h3>Why this game ranks here</h3><span>{game.margin}</span></div><div className="detail-tags">{game.tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}</div><ul>{(game.rankingReasons?.length ? game.rankingReasons : ['Schedule data is verified; deeper matchup inputs are still being added.']).map((reason) => <li key={reason}>{reason}</li>)}</ul>{game.missingFields?.length ? <p className="market-disclaimer">Missing model inputs are kept null: {game.missingFields.join(', ')}.</p> : null}</section>
     <section className="detail-section"><div className="detail-section-title"><h3>Watchability breakdown</h3><span>{modelBreakdown ? `${modelBreakdown.baseScore}/100 base score` : `${game.watchability}/100`}</span></div><div className="breakdown-grid">
-      {factorRows.map((factor) => <div key={factor.id}><span>{factor.label}<small>{factor.detail}</small></span><b>{factor.score === null ? 'Unavailable' : `${factor.score}/${factor.max}`}</b><i><em style={{ width: factor.score === null ? '0%' : `${Math.min(100, (factor.score / factor.max) * 100)}%` }} /></i></div>)}
+      {factorRows.map((factor) => <div key={factor.id}><span>{factor.label}<small>{factor.detail}</small></span><b>{factor.score === null ? factor.availabilityLabel ?? 'Unavailable' : `${factor.score}/${factor.max}`}</b><i><em style={{ width: factor.score === null ? '0%' : `${Math.min(100, (factor.score / factor.max) * 100)}%` }} /></i></div>)}
       {modelBreakdown?.rivalryBonus ? <div className="breakdown-special"><span>Rivalry Bonus<small>Verified rivalry only</small></span><b>+{modelBreakdown.rivalryBonus}</b><i><em style={{ width: `${modelBreakdown.rivalryBonus * 20}%` }} /></i></div> : null}
       {modelBreakdown?.live ? <div className="breakdown-special"><span>Live Competitiveness<small>{modelBreakdown.live.clock} · {modelBreakdown.live.assessment}</small></span><b>{modelBreakdown.live.margin}-pt margin</b><i><em style={{ width: `${Math.max(8, 100 - modelBreakdown.live.margin * 8)}%` }} /></i></div> : null}
       {modelBreakdown?.live?.nailbiter ? <div className="breakdown-special"><span>Nail-biter<small>Final seven minutes or overtime</small></span><b>Active</b><i><em style={{ width: '100%' }} /></i></div> : null}
