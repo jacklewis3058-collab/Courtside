@@ -971,30 +971,12 @@ export async function GET(request: NextRequest) {
         || a.baseRank - b.baseRank
         || a.id - b.id,
       );
-    const completedFireGames = normalOrder
-      .filter((game: any) => game.state === 'post' && game.wasFireGame)
-      .sort((a: any, b: any) =>
-        a.baseRank - b.baseRank
-        || new Date(b.date).getTime() - new Date(a.date).getTime()
-        || a.id - b.id,
-      );
-    const overrideIds = new Set([...activeFireGames, ...completedFireGames].map((game: any) => game.id));
-    const ordinaryGames = normalOrder.filter((game: any) => !overrideIds.has(game.id));
+    const activeFireIds = new Set(activeFireGames.map((game: any) => game.id));
+    const ordinaryGames = normalOrder.filter((game: any) => !activeFireIds.has(game.id));
     let finalOrder = normalOrder;
 
     if (activeFireGames.length) {
-      finalOrder = [...activeFireGames, ...completedFireGames, ...ordinaryGames];
-    } else if (completedFireGames.length) {
-      const bestCompletedFire = completedFireGames[0];
-      const betterRemainingGame = ordinaryGames.find((game: any) =>
-        (game.state === 'pre' || game.state === 'in') && game.baseRank < bestCompletedFire.baseRank,
-      );
-      const remainingOrdinaryGames = betterRemainingGame
-        ? ordinaryGames.filter((game: any) => game.id !== betterRemainingGame.id)
-        : ordinaryGames;
-      finalOrder = betterRemainingGame
-        ? [betterRemainingGame, ...completedFireGames, ...remainingOrdinaryGames]
-        : [...completedFireGames, ...ordinaryGames];
+      finalOrder = [...activeFireGames, ...ordinaryGames];
     }
 
     finalOrder.forEach((game: any, index: number) => {
@@ -1007,13 +989,13 @@ export async function GET(request: NextRequest) {
         game.watchabilityBreakdown.final.baseRank = game.baseRank;
         game.watchabilityBreakdown.final.currentRank = index + 1;
         game.watchabilityBreakdown.final.reason = game.wasFireGame
-          ? 'Completed fire-game placement follows the retained-fire rule.'
+          ? 'The game keeps its close, high-quality final score, but is not pinned above stronger live games.'
           : 'Final placement follows the normal base ranking.';
       }
       if (game.fire) {
         game.rankingReasons = [...game.rankingReasons, `🔥 temporary #${index + 1}: high-quality nail-biter override`];
       } else if (game.state === 'post' && game.wasFireGame) {
-        game.rankingReasons = [...game.rankingReasons, `completed fire game retained at #${index + 1}; live labels removed`];
+        game.rankingReasons = [...game.rankingReasons, `completed fire game scored from its final quality and drama at #${index + 1}; live labels removed`];
       }
     });
 
