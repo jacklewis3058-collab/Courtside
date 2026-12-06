@@ -11,8 +11,8 @@ import { SiteFooter } from '@/components/site-footer';
 
 type Game = {
   id: number; time: string; network: string;
-  away: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; color: string; logo?: string; score?: string };
-  home: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; color: string; logo?: string; score?: string };
+  away: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; bpiRank?: number; color: string; logo?: string; score?: string };
+  home: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; bpiRank?: number; color: string; logo?: string; score?: string };
   venue: string; city: string; watchability: number; pregameWatchability?: number; crowd: number; margin: string; tags: string[]; conference: string;
   date?: string; state?: 'pre' | 'in' | 'post'; status?: string; liveExcitement?: number; finalExcitement?: number; liveRankScore?: number; liveFactors?: string[]; neutralSite?: boolean; rankingReasons?: string[];
   nailbiter?: boolean; highQuality?: boolean; fire?: boolean; wasFireGame?: boolean; baseRank?: number; missingFields?: string[];
@@ -191,7 +191,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     <div className="detail-hero">
       <div className="detail-meta"><span>{game.state === 'in' ? `LIVE · ${game.status}` : game.state === 'post' ? 'FINAL' : game.time}</span><strong>{game.network}</strong></div>
       <div className="detail-teams">
-        {[game.away, game.home].map((team, index) => <div key={team.name}><span><TeamMark team={team} /><i>{index === 0 ? 'AWAY' : game.neutralSite ? 'NEUTRAL' : 'HOME'}</i><b>{team.rank && `#${team.rank} `}{team.name}<small>{team.record}{team.netRank ? ` · NET #${team.netRank}` : ''}{team.kenPomRank ? ` · KenPom #${team.kenPomRank}` : ''}</small></b></span>{game.state !== 'pre' && team.score && <strong>{team.score}</strong>}</div>)}
+        {[game.away, game.home].map((team, index) => <div key={team.name}><span><TeamMark team={team} /><i>{index === 0 ? 'AWAY' : game.neutralSite ? 'NEUTRAL' : 'HOME'}</i><b>{team.rank && `#${team.rank} `}{team.name}<small>{team.record}{team.bpiRank ? ` · ESPN BPI #${team.bpiRank}` : ''}{team.netRank ? ` · NET #${team.netRank}` : ''}{team.kenPomRank ? ` · KenPom #${team.kenPomRank}` : ''}</small></b></span>{game.state !== 'pre' && team.score && <strong>{team.score}</strong>}</div>)}
       </div>
       <div className="detail-location"><MapPin size={15} /><span><strong>{game.venue}</strong>{game.city} {game.neutralSite && '· Neutral site'}</span></div>
       <div className={`detail-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={16} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
@@ -227,7 +227,7 @@ function LiveBoard({ games, lastUpdated, onSelect }: { games: Game[]; lastUpdate
       <div className="pregame-history"><span>Pregame watchability</span><strong>{leader.pregameWatchability ?? leader.watchability}</strong><small>The live score now changes as ESPN updates the game.</small></div>
     </button>
     {liveGames.slice(1, 5).map((game, index) => <button className="live-compact" key={game.id} onClick={() => onSelect(game)}><div className="live-rank">#{index + 2}<small>LIVE</small></div><div><strong>{game.away.name}<b key={game.away.score}>{game.away.score}</b></strong><strong>{game.home.name}<b key={game.home.score}>{game.home.score}</b></strong><span><i /> {game.status}</span></div><div className="live-excitement"><strong>{game.watchability}</strong><span>LIVE WATCH</span></div></button>)}
-    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> only second-half games inside 7:00—or overtime—with a margin of five or less earn the nail-biter label. A nail-biter becomes 🔥 only when both teams independently qualify through AP Top 25, KenPom Top 50, or NET Top 50.</p></div>
+    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> only second-half games inside 7:00—or overtime—with a margin of five or less earn the nail-biter label. A nail-biter becomes 🔥 only when both teams independently qualify through AP Top 25, KenPom Top 50, NET Top 50, ESPN BPI Top 50, or Courtside Power Top 50.</p></div>
   </section>;
 }
 

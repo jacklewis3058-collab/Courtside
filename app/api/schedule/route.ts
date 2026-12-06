@@ -5,6 +5,7 @@ import { matchupQualityGuardrail, matchupQualityIndex, matchupRatingCloseness, n
 
 const NCAA_DATA = 'https://ncaa-api.henrygd.me/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings';
 const KENPOM_API = 'https://kenpom.com/api.php';
+const ESPN_BPI_API = 'https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/mens-college-basketball/powerindex';
 const RIVALRY_BONUS_POINTS = 5;
 const NAILBITER_WINDOW_SECONDS = 420;
 const NAILBITER_MARGIN = 5;
@@ -343,6 +344,28 @@ async function loadKenPomRatings(date: string) {
   return ratings;
 }
 
+async function loadEspnBpiRatings(date: string) {
+  const ratings = new Map<string, number>();
+  try {
+    const month = Number(date.slice(5, 7));
+    const calendarYear = Number(date.slice(0, 4));
+    const season = month >= 7 ? calendarYear + 1 : calendarYear;
+    const response = await fetch(`${ESPN_BPI_API}?season=${season}&limit=500`, {
+      next: { revalidate: 21600 },
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) return ratings;
+    const payload: any = await response.json();
+    for (const row of Array.isArray(payload.teams) ? payload.teams : []) {
+      const bpi = row.categories?.find((category: any) => category.name === 'bpi');
+      const rank = Number(bpi?.values?.[1]);
+      const teamName = row.team?.shortDisplayName ?? row.team?.nickname;
+      if (teamName && Number.isFinite(rank) && rank > 0) ratings.set(normalizeTeamName(teamName), rank);
+    }
+  } catch {}
+  return ratings;
+}
+
 export async function GET(request: NextRequest) {
   const date = request.nextUrl.searchParams.get('date') ?? '';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
@@ -368,13 +391,18 @@ export async function GET(request: NextRequest) {
     const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`ESPN returned ${response.status}`);
     const payload: any = await response.json();
-    const [netRatings, kenPomRatings, historicalContext] = await Promise.all([loadNetRatings(date), loadKenPomRatings(date), loadHistoricalContext(date)]);
+    const [netRatings, kenPomRatings, bpiRatings, historicalContext] = await Promise.all([
+      loadNetRatings(date),
+      loadKenPomRatings(date),
+      loadEspnBpiRatings(date),
+      loadHistoricalContext(date),
+    ]);
     const attendanceProfiles = historicalContext.attendance;
-    const usingEarlySeasonModel = netRatings.size === 0 && kenPomRatings.size === 0;
+    const usingEarlySeasonModel = netRatings.size === 0 && kenPomRatings.size === 0 && bpiRatings.size === 0;
 
     const teamRating = (name: string): TeamRating => {
       const key = normalizeTeamName(name);
-      return { ...netRatings.get(key), kenPomRank: kenPomRatings.get(key) };
+      return { ...netRatings.get(key), kenPomRank: kenPomRatings.get(key), bpiRank: bpiRatings.get(key) };
     };
 
     const games = (await Promise.all((payload.events ?? []).map(async (event: any) => {
@@ -426,7 +454,8 @@ export async function GET(request: NextRequest) {
       const teamIsHighQuality = (apRank: number | undefined, rating: TeamRating) =>
         (apRank !== undefined && apRank <= AP_QUALITY_MAX_RANK)
         || (rating.kenPomRank !== undefined && rating.kenPomRank <= KENPOM_QUALITY_MAX_RANK)
-        || (rating.netRank !== undefined && rating.netRank <= NET_QUALITY_MAX_RANK);
+        || (rating.netRank !== undefined && rating.netRank <= NET_QUALITY_MAX_RANK)
+        || (rating.bpiRank !== undefined && rating.bpiRank <= 50);
       const highQuality = (teamIsHighQuality(homeRank, homeRating) || (homePowerRank !== undefined && homePowerRank <= 50))
         && (teamIsHighQuality(awayRank, awayRating) || (awayPowerRank !== undefined && awayPowerRank <= 50));
       const averageRecordQuality = (homeWinPct + awayWinPct) / 2;
@@ -674,7 +703,7 @@ export async function GET(request: NextRequest) {
         fire ? '🔥 high-quality nail-biter' : nailbiter ? 'nail-biter: five points or fewer in the final seven minutes' : null,
         margin <= 3 ? 'one-possession game' : margin <= 8 ? 'close game' : null,
         period >= 3 ? 'overtime' : period === 2 && clockSeconds <= 300 ? 'late second half' : period === 2 ? 'second half' : 'first half',
-        highQuality ? 'both teams meet the AP/KenPom/NET quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : 'close game, but limited team quality',
+        highQuality ? 'both teams meet the AP/KenPom/NET/ESPN BPI quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : 'close game, but limited team quality',
         isRivalry ? `verified rivalry: +${RIVALRY_BONUS_POINTS}` : null,
         `${Math.round(liveWeight * 100)}% live-game weighting`,
       ].filter(Boolean) : [];
@@ -749,6 +778,14 @@ export async function GET(request: NextRequest) {
           availabilityLabel: netRatings.size ? 'Team not matched' : 'Not released yet',
         },
         {
+          id: 'espn_bpi_rank',
+          label: 'ESPN BPI Ranking',
+          score: pairedRankScore(homeRating.bpiRank, awayRating.bpiRank),
+          max: 100,
+          detail: `${away.team.shortDisplayName}: ${awayRating.bpiRank ? `#${awayRating.bpiRank}` : 'unavailable'} · ${home.team.shortDisplayName}: ${homeRating.bpiRank ? `#${homeRating.bpiRank}` : 'unavailable'}`,
+          availabilityLabel: bpiRatings.size ? 'Team not matched' : 'Feed unavailable',
+        },
+        {
           id: 'courtside_power',
           label: 'Courtside Power',
           score: pairedRankScore(homePowerRank, awayPowerRank),
@@ -791,8 +828,8 @@ export async function GET(request: NextRequest) {
         date: event.date,
         time: '',
         network: competition.broadcasts?.flatMap((item: any) => item.names ?? []).join(' · ') || 'Broadcast TBD',
-        away: { id: away.team.id, name: away.team.shortDisplayName, short: away.team.abbreviation, record: awayRecord, rank: awayRank, netRank: awayRating.netRank, kenPomRank: awayRating.kenPomRank, color: `#${away.team.color || '456'}`, logo: away.team.logo, score: away.score },
-        home: { id: home.team.id, name: home.team.shortDisplayName, short: home.team.abbreviation, record: homeRecord, rank: homeRank, netRank: homeRating.netRank, kenPomRank: homeRating.kenPomRank, color: `#${home.team.color || '456'}`, logo: home.team.logo, score: home.score },
+        away: { id: away.team.id, name: away.team.shortDisplayName, short: away.team.abbreviation, record: awayRecord, rank: awayRank, netRank: awayRating.netRank, kenPomRank: awayRating.kenPomRank, bpiRank: awayRating.bpiRank, color: `#${away.team.color || '456'}`, logo: away.team.logo, score: away.score },
+        home: { id: home.team.id, name: home.team.shortDisplayName, short: home.team.abbreviation, record: homeRecord, rank: homeRank, netRank: homeRating.netRank, kenPomRank: homeRating.kenPomRank, bpiRank: homeRating.bpiRank, color: `#${home.team.color || '456'}`, logo: home.team.logo, score: home.score },
         venue: competition.venue?.fullName || 'Venue TBD',
         city: [competition.venue?.address?.city, competition.venue?.address?.state].filter(Boolean).join(', ') || 'Location TBD',
         watchability,
@@ -845,8 +882,8 @@ export async function GET(request: NextRequest) {
           missingFields,
         },
         algorithmInputs: {
-          away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, courtsidePowerRank: awayPowerRank ?? null, recentForm: awayRecentForm ?? null },
-          home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, courtsidePowerRank: homePowerRank ?? null, recentForm: homeRecentForm ?? null },
+          away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, bpiRank: awayRating.bpiRank ?? null, courtsidePowerRank: awayPowerRank ?? null, recentForm: awayRecentForm ?? null },
+          home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, bpiRank: homeRating.bpiRank ?? null, courtsidePowerRank: homePowerRank ?? null, recentForm: homeRecentForm ?? null },
           vegasSpread: spread ?? null,
           espnWinProbability: espnWinProbability ?? null,
           liveMargin: state === 'in' ? margin : null,
@@ -988,16 +1025,17 @@ export async function GET(request: NextRequest) {
       ratingSources: {
         net: netRatings.size > 0,
         kenPom: kenPomRatings.size > 0,
+        espnBpi: bpiRatings.size > 0,
         courtsidePower: historicalContext.powerRank.size > 0,
         recentForm: historicalContext.recentForm.size > 0,
         earlySeasonModel: usingEarlySeasonModel,
       },
       algorithm: {
-        version: 'current-results-opponent-quality-2026-12-05',
+        version: 'espn-bpi-full-field-quality-2026-12-05',
         rivalryBonusPoints: RIVALRY_BONUS_POINTS,
         nailbiterWindowSeconds: NAILBITER_WINDOW_SECONDS,
         nailbiterMargin: NAILBITER_MARGIN,
-        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK, courtsidePower: 50 },
+        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK, espnBpi: 50, courtsidePower: 50 },
         liveRetention: {
           similarGameScoreWindow: SIMILAR_GAME_SCORE_WINDOW,
           betterLiveGameAdvantage: BETTER_LIVE_GAME_ADVANTAGE,
