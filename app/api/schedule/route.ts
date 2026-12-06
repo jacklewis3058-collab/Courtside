@@ -4,13 +4,11 @@ import { netReleaseIsCurrent } from '@/lib/net-freshness';
 import { matchupQualityGuardrail, matchupQualityIndex, matchupRatingCloseness, normalizeTeamName, rankStrength, ratingLabel, type TeamRating } from '@/lib/team-quality';
 
 const NCAA_DATA = 'https://ncaa-api.henrygd.me/rankings/basketball-men/d1/ncaa-mens-basketball-net-rankings';
-const KENPOM_API = 'https://kenpom.com/api.php';
 const ESPN_BPI_API = 'https://site.web.api.espn.com/apis/fitt/v3/sports/basketball/mens-college-basketball/powerindex';
 const RIVALRY_BONUS_POINTS = 5;
 const NAILBITER_WINDOW_SECONDS = 420;
 const NAILBITER_MARGIN = 5;
 const AP_QUALITY_MAX_RANK = 25;
-const KENPOM_QUALITY_MAX_RANK = 50;
 const NET_QUALITY_MAX_RANK = 50;
 const SIMILAR_GAME_SCORE_WINDOW = 8;
 const BETTER_LIVE_GAME_ADVANTAGE = 6;
@@ -320,30 +318,6 @@ async function loadNetRatings(date: string) {
   return ratings;
 }
 
-async function loadKenPomRatings(date: string) {
-  const ratings = new Map<string, number>();
-  const apiKey = process.env.KENPOM_API_KEY;
-  if (!apiKey) return ratings;
-
-  try {
-    const month = Number(date.slice(5, 7));
-    const calendarYear = Number(date.slice(0, 4));
-    const season = month >= 7 ? calendarYear + 1 : calendarYear;
-    const response = await fetch(`${KENPOM_API}?endpoint=ratings&y=${season}`, {
-      next: { revalidate: 21600 },
-      headers: { Accept: 'application/json', Authorization: `Bearer ${apiKey}` },
-    });
-    if (!response.ok) return ratings;
-    const payload: any = await response.json();
-    const rows = Array.isArray(payload) ? payload : Array.isArray(payload.data) ? payload.data : [];
-    for (const row of rows) {
-      const rank = Number(row.RankAdjEM);
-      if (row.TeamName && Number.isFinite(rank)) ratings.set(normalizeTeamName(row.TeamName), rank);
-    }
-  } catch {}
-  return ratings;
-}
-
 async function loadEspnBpiRatings(date: string) {
   const ratings = new Map<string, number>();
   try {
@@ -391,18 +365,17 @@ export async function GET(request: NextRequest) {
     const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error(`ESPN returned ${response.status}`);
     const payload: any = await response.json();
-    const [netRatings, kenPomRatings, bpiRatings, historicalContext] = await Promise.all([
+    const [netRatings, bpiRatings, historicalContext] = await Promise.all([
       loadNetRatings(date),
-      loadKenPomRatings(date),
       loadEspnBpiRatings(date),
       loadHistoricalContext(date),
     ]);
     const attendanceProfiles = historicalContext.attendance;
-    const usingEarlySeasonModel = netRatings.size === 0 && kenPomRatings.size === 0 && bpiRatings.size === 0;
+    const usingEarlySeasonModel = netRatings.size === 0 && bpiRatings.size === 0;
 
     const teamRating = (name: string): TeamRating => {
       const key = normalizeTeamName(name);
-      return { ...netRatings.get(key), kenPomRank: kenPomRatings.get(key), bpiRank: bpiRatings.get(key) };
+      return { ...netRatings.get(key), bpiRank: bpiRatings.get(key) };
     };
 
     const games = (await Promise.all((payload.events ?? []).map(async (event: any) => {
@@ -453,7 +426,6 @@ export async function GET(request: NextRequest) {
       const awayPowerStrength = rankStrength(awayPowerRank);
       const teamIsHighQuality = (apRank: number | undefined, rating: TeamRating) =>
         (apRank !== undefined && apRank <= AP_QUALITY_MAX_RANK)
-        || (rating.kenPomRank !== undefined && rating.kenPomRank <= KENPOM_QUALITY_MAX_RANK)
         || (rating.netRank !== undefined && rating.netRank <= NET_QUALITY_MAX_RANK)
         || (rating.bpiRank !== undefined && rating.bpiRank <= 50);
       const highQuality = (teamIsHighQuality(homeRank, homeRating) || (homePowerRank !== undefined && homePowerRank <= 50))
@@ -703,7 +675,7 @@ export async function GET(request: NextRequest) {
         fire ? '🔥 high-quality nail-biter' : nailbiter ? 'nail-biter: five points or fewer in the final seven minutes' : null,
         margin <= 3 ? 'one-possession game' : margin <= 8 ? 'close game' : null,
         period >= 3 ? 'overtime' : period === 2 && clockSeconds <= 300 ? 'late second half' : period === 2 ? 'second half' : 'first half',
-        highQuality ? 'both teams meet the AP/KenPom/NET/ESPN BPI quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : 'close game, but limited team quality',
+        highQuality ? 'both teams meet the AP/NET/ESPN BPI quality rule' : qualityRatio >= 0.65 ? 'solid team quality' : 'close game, but limited team quality',
         isRivalry ? `verified rivalry: +${RIVALRY_BONUS_POINTS}` : null,
         `${Math.round(liveWeight * 100)}% live-game weighting`,
       ].filter(Boolean) : [];
@@ -737,8 +709,6 @@ export async function GET(request: NextRequest) {
       ].filter(Boolean);
 
       const missingFields = [
-        awayRating.kenPomRank === undefined ? 'away.kenpom_rank' : null,
-        homeRating.kenPomRank === undefined ? 'home.kenpom_rank' : null,
         awayRating.netRank === undefined ? 'away.net_rank' : null,
         homeRating.netRank === undefined ? 'home.net_rank' : null,
         !awayRecentForm ? 'away.recent_form' : null,
@@ -760,14 +730,6 @@ export async function GET(request: NextRequest) {
           max: 100,
           detail: `${away.team.shortDisplayName}: ${awayRank ? `#${awayRank}` : 'unranked'} · ${home.team.shortDisplayName}: ${homeRank ? `#${homeRank}` : 'unranked'}`,
           availabilityLabel: homeRank && awayRank ? undefined : 'Unranked',
-        },
-        {
-          id: 'kenpom_rank',
-          label: 'KenPom Ranking',
-          score: pairedRankScore(homeRating.kenPomRank, awayRating.kenPomRank),
-          max: 100,
-          detail: `${away.team.shortDisplayName}: ${awayRating.kenPomRank ? `#${awayRating.kenPomRank}` : 'unavailable'} · ${home.team.shortDisplayName}: ${homeRating.kenPomRank ? `#${homeRating.kenPomRank}` : 'unavailable'}`,
-          availabilityLabel: kenPomRatings.size ? 'Team not matched' : 'API key required',
         },
         {
           id: 'net_rank',
@@ -828,8 +790,8 @@ export async function GET(request: NextRequest) {
         date: event.date,
         time: '',
         network: competition.broadcasts?.flatMap((item: any) => item.names ?? []).join(' · ') || 'Broadcast TBD',
-        away: { id: away.team.id, name: away.team.shortDisplayName, short: away.team.abbreviation, record: awayRecord, rank: awayRank, netRank: awayRating.netRank, kenPomRank: awayRating.kenPomRank, bpiRank: awayRating.bpiRank, color: `#${away.team.color || '456'}`, logo: away.team.logo, score: away.score },
-        home: { id: home.team.id, name: home.team.shortDisplayName, short: home.team.abbreviation, record: homeRecord, rank: homeRank, netRank: homeRating.netRank, kenPomRank: homeRating.kenPomRank, bpiRank: homeRating.bpiRank, color: `#${home.team.color || '456'}`, logo: home.team.logo, score: home.score },
+        away: { id: away.team.id, name: away.team.shortDisplayName, short: away.team.abbreviation, record: awayRecord, rank: awayRank, netRank: awayRating.netRank, bpiRank: awayRating.bpiRank, color: `#${away.team.color || '456'}`, logo: away.team.logo, score: away.score },
+        home: { id: home.team.id, name: home.team.shortDisplayName, short: home.team.abbreviation, record: homeRecord, rank: homeRank, netRank: homeRating.netRank, bpiRank: homeRating.bpiRank, color: `#${home.team.color || '456'}`, logo: home.team.logo, score: home.score },
         venue: competition.venue?.fullName || 'Venue TBD',
         city: [competition.venue?.address?.city, competition.venue?.address?.state].filter(Boolean).join(', ') || 'Location TBD',
         watchability,
@@ -882,8 +844,8 @@ export async function GET(request: NextRequest) {
           missingFields,
         },
         algorithmInputs: {
-          away: { apRank: awayRank ?? null, kenPomRank: awayRating.kenPomRank ?? null, netRank: awayRating.netRank ?? null, bpiRank: awayRating.bpiRank ?? null, courtsidePowerRank: awayPowerRank ?? null, recentForm: awayRecentForm ?? null },
-          home: { apRank: homeRank ?? null, kenPomRank: homeRating.kenPomRank ?? null, netRank: homeRating.netRank ?? null, bpiRank: homeRating.bpiRank ?? null, courtsidePowerRank: homePowerRank ?? null, recentForm: homeRecentForm ?? null },
+          away: { apRank: awayRank ?? null, netRank: awayRating.netRank ?? null, bpiRank: awayRating.bpiRank ?? null, courtsidePowerRank: awayPowerRank ?? null, recentForm: awayRecentForm ?? null },
+          home: { apRank: homeRank ?? null, netRank: homeRating.netRank ?? null, bpiRank: homeRating.bpiRank ?? null, courtsidePowerRank: homePowerRank ?? null, recentForm: homeRecentForm ?? null },
           vegasSpread: spread ?? null,
           espnWinProbability: espnWinProbability ?? null,
           liveMargin: state === 'in' ? margin : null,
@@ -1006,18 +968,17 @@ export async function GET(request: NextRequest) {
       sourceUrl: 'https://www.espn.com/mens-college-basketball/schedule',
       ratingSources: {
         net: netRatings.size > 0,
-        kenPom: kenPomRatings.size > 0,
         espnBpi: bpiRatings.size > 0,
         courtsidePower: historicalContext.powerRank.size > 0,
         recentForm: historicalContext.recentForm.size > 0,
         earlySeasonModel: usingEarlySeasonModel,
       },
       algorithm: {
-        version: 'espn-bpi-full-field-quality-2026-12-05',
+        version: 'espn-bpi-net-power-quality-2026-12-06',
         rivalryBonusPoints: RIVALRY_BONUS_POINTS,
         nailbiterWindowSeconds: NAILBITER_WINDOW_SECONDS,
         nailbiterMargin: NAILBITER_MARGIN,
-        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, kenPom: KENPOM_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK, espnBpi: 50, courtsidePower: 50 },
+        highQualityThresholds: { ap: AP_QUALITY_MAX_RANK, net: NET_QUALITY_MAX_RANK, espnBpi: 50, courtsidePower: 50 },
         liveRetention: {
           similarGameScoreWindow: SIMILAR_GAME_SCORE_WINDOW,
           betterLiveGameAdvantage: BETTER_LIVE_GAME_ADVANTAGE,

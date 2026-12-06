@@ -11,8 +11,8 @@ import { SiteFooter } from '@/components/site-footer';
 
 type Game = {
   id: number; time: string; network: string;
-  away: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; bpiRank?: number; color: string; logo?: string; score?: string };
-  home: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; kenPomRank?: number; bpiRank?: number; color: string; logo?: string; score?: string };
+  away: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; bpiRank?: number; color: string; logo?: string; score?: string };
+  home: { id?: string; name: string; short: string; record: string; rank?: number; netRank?: number; bpiRank?: number; color: string; logo?: string; score?: string };
   venue: string; city: string; watchability: number; pregameWatchability?: number; crowd: number; margin: string; tags: string[]; conference: string;
   date?: string; state?: 'pre' | 'in' | 'post'; status?: string; liveExcitement?: number; finalExcitement?: number; liveRankScore?: number; liveFactors?: string[]; neutralSite?: boolean; rankingReasons?: string[];
   nailbiter?: boolean; highQuality?: boolean; fire?: boolean; wasFireGame?: boolean; baseRank?: number; missingFields?: string[];
@@ -191,7 +191,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
     <div className="detail-hero">
       <div className="detail-meta"><span>{game.state === 'in' ? `LIVE · ${game.status}` : game.state === 'post' ? 'FINAL' : game.time}</span><strong>{game.network}</strong></div>
       <div className="detail-teams">
-        {[game.away, game.home].map((team, index) => <div key={team.name}><span><TeamMark team={team} /><i>{index === 0 ? 'AWAY' : game.neutralSite ? 'NEUTRAL' : 'HOME'}</i><b>{team.rank && `#${team.rank} `}{team.name}<small>{team.record}{team.bpiRank ? ` · ESPN BPI #${team.bpiRank}` : ''}{team.netRank ? ` · NET #${team.netRank}` : ''}{team.kenPomRank ? ` · KenPom #${team.kenPomRank}` : ''}</small></b></span>{game.state !== 'pre' && team.score && <strong>{team.score}</strong>}</div>)}
+        {[game.away, game.home].map((team, index) => <div key={team.name}><span><TeamMark team={team} /><i>{index === 0 ? 'AWAY' : game.neutralSite ? 'NEUTRAL' : 'HOME'}</i><b>{team.rank && `#${team.rank} `}{team.name}<small>{team.record}{team.bpiRank ? ` · ESPN BPI #${team.bpiRank}` : ''}{team.netRank ? ` · NET #${team.netRank}` : ''}</small></b></span>{game.state !== 'pre' && team.score && <strong>{team.score}</strong>}</div>)}
       </div>
       <div className="detail-location"><MapPin size={15} /><span><strong>{game.venue}</strong>{game.city} {game.neutralSite && '· Neutral site'}</span></div>
       <div className={`detail-watch ${game.network === 'Broadcast TBD' ? 'is-tbd' : ''}`}><Tv size={16} /><span>WHERE TO WATCH</span><strong>{game.network}</strong></div>
@@ -215,7 +215,7 @@ function GameDetails({ game, open, onOpenChange, date }: { game: Game | null; op
 
 function LiveBoard({ games, lastUpdated, onSelect }: { games: Game[]; lastUpdated?: Date | null; onSelect: (game: Game) => void }) {
   const liveGames = [...games].filter((game) => game.state === 'in').sort((a, b) => (a.rankingOrder ?? 9999) - (b.rankingOrder ?? 9999));
-  if (!liveGames.length) return <section className="live-board" id="live"><div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>No Division I games are live right now</h2><p>ESPN is checked every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-refreshing</Badge></div><div className="live-rule"><Sparkles size={16} /><p>Nail-biters activate only in the final seven minutes or overtime at a five-point margin or less. If both teams meet the AP, KenPom, or NET quality rule, the game becomes 🔥 and moves to #1.</p></div></section>;
+  if (!liveGames.length) return <section className="live-board" id="live"><div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>No Division I games are live right now</h2><p>ESPN is checked every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-refreshing</Badge></div><div className="live-rule"><Sparkles size={16} /><p>Nail-biters activate only in the final seven minutes or overtime at a five-point margin or less. If both teams meet the AP, ESPN BPI, NET, or Courtside Power quality rule, the game becomes 🔥 and moves to #1.</p></div></section>;
   const leader = liveGames[0];
   return <section className="live-board" id="live">
     <div className="live-board-header"><div><span><Radio size={14} /> LIVE SCOREBOARD</span><h2>Live nail-biters and 🔥 games</h2><p>Scores and clocks refresh from ESPN every 15 seconds{lastUpdated ? ` · Last check ${lastUpdated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}` : ''}.</p></div><Badge>Auto-updating</Badge></div>
@@ -227,7 +227,7 @@ function LiveBoard({ games, lastUpdated, onSelect }: { games: Game[]; lastUpdate
       <div className="pregame-history"><span>Pregame watchability</span><strong>{leader.pregameWatchability ?? leader.watchability}</strong><small>The live score now changes as ESPN updates the game.</small></div>
     </button>
     {liveGames.slice(1, 5).map((game, index) => <button className="live-compact" key={game.id} onClick={() => onSelect(game)}><div className="live-rank">#{index + 2}<small>LIVE</small></div><div><strong>{game.away.name}<b key={game.away.score}>{game.away.score}</b></strong><strong>{game.home.name}<b key={game.home.score}>{game.home.score}</b></strong><span><i /> {game.status}</span></div><div className="live-excitement"><strong>{game.watchability}</strong><span>LIVE WATCH</span></div></button>)}
-    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> only second-half games inside 7:00—or overtime—with a margin of five or less earn the nail-biter label. A nail-biter becomes 🔥 only when both teams independently qualify through AP Top 25, KenPom Top 50, NET Top 50, ESPN BPI Top 50, or Courtside Power Top 50.</p></div>
+    <div className="live-rule"><Sparkles size={16} /><p><strong>How this works:</strong> only second-half games inside 7:00—or overtime—with a margin of five or less earn the nail-biter label. A nail-biter becomes 🔥 only when both teams independently qualify through AP Top 25, ESPN BPI Top 50, NET Top 50, or Courtside Power Top 50.</p></div>
   </section>;
 }
 
@@ -350,7 +350,7 @@ export default function Home() {
         <section className="side-card live-card">
           <div className="side-title"><span><Radio size={16} /> LIVE NAIL-BITERS</span><button onClick={() => openSection('live')}>See all</button></div>
           {topLive ? <button className="live-game live-game-button" onClick={() => setSelectedGame(topLive)}><div className="live-status"><span>{topLive.fire ? '🔥 FIRE' : topLive.nailbiter ? 'NAIL-BITER' : 'LIVE'}</span> {topLive.status}<b>LIVE RANK {topLive.rankingOrder}</b></div><div><strong>{topLive.away.name}</strong><b>{topLive.away.score}</b></div><div><strong>{topLive.home.name}</strong><b>{topLive.home.score}</b></div><div className="live-movement"><Flame size={13} /><span>{topLive.liveFactors?.join(' · ') || 'Currently the best live game'}</span></div><p>Pregame watchability: {topLive.pregameWatchability ?? topLive.watchability}</p></button> : <div className="no-live-side"><Radio size={17} /><strong>No games are live</strong><span>We&apos;ll rank every game once play begins.</span></div>}
-          <div className="all-eligible"><Sparkles size={13} /><span><strong>🔥 requires both quality and drama.</strong> Final 7:00 or overtime, margin ≤5, and both teams AP 25/KenPom 50/NET 50.</span></div>
+          <div className="all-eligible"><Sparkles size={13} /><span><strong>🔥 requires both quality and drama.</strong> Final 7:00 or overtime, margin ≤5, and both teams AP 25/ESPN BPI 50/NET 50/Courtside Power 50.</span></div>
         </section>
         <section className="side-card"><div className="side-title"><span><Users size={16} /> BEST CROWDS</span><button onClick={() => openSection('crowds')}>See all</button></div>{[...scheduleGames].sort((a, b) => b.crowd - a.crowd).slice(0,3).map((g, i) => <button className="crowd-row" key={g.id} onClick={() => setSelectedGame(g)}><span>{i + 1}</span><div><strong>{g.home.name}</strong><small>vs {g.away.name}</small></div><b>{g.crowd}</b></button>)}</section>
         <AdSlot placement="sidebar" />

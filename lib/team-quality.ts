@@ -1,6 +1,5 @@
 export type TeamRating = {
   netRank?: number;
-  kenPomRank?: number;
   bpiRank?: number;
 };
 
@@ -24,7 +23,6 @@ export function matchupRatingCloseness(
   };
 
   addRatingSignal(home.netRank, away.netRank);
-  addRatingSignal(home.kenPomRank, away.kenPomRank);
   addRatingSignal(home.bpiRank, away.bpiRank);
   if (homeApRank !== undefined && awayApRank !== undefined) {
     signals.push(Math.max(0.4, 1 - Math.abs(homeApRank - awayApRank) / 25));
@@ -81,15 +79,14 @@ export function rankStrength(rank?: number) {
 
 function blendedStrength(rating: TeamRating, fallback: number) {
   const net = rankStrength(rating.netRank);
-  const kenPom = rankStrength(rating.kenPomRank);
   const bpi = rankStrength(rating.bpiRank);
-  const available = [net, kenPom, bpi].filter((value): value is number => value !== undefined);
+  const available = [net, bpi].filter((value): value is number => value !== undefined);
   if (available.length > 1) return available.reduce((sum, value) => sum + value, 0) / available.length;
   return available[0] ?? fallback;
 }
 
 function bestAvailableRank(rating: TeamRating) {
-  const ranks = [rating.netRank, rating.kenPomRank, rating.bpiRank].filter((rank): rank is number => rank !== undefined);
+  const ranks = [rating.netRank, rating.bpiRank].filter((rank): rank is number => rank !== undefined);
   return ranks.length ? Math.min(...ranks) : undefined;
 }
 
@@ -132,7 +129,6 @@ export function matchupQualityIndex(
 export function ratingLabel(rating: TeamRating) {
   const parts = [
     rating.netRank !== undefined ? `NET #${rating.netRank}` : null,
-    rating.kenPomRank !== undefined ? `KenPom #${rating.kenPomRank}` : null,
     rating.bpiRank !== undefined ? `ESPN BPI #${rating.bpiRank}` : null,
   ].filter(Boolean);
   return parts.length ? parts.join(' · ') : 'ratings unavailable';
